@@ -1,0 +1,12 @@
+node_modules/
+dist/
+models/
+dl/
+release/
+src-tauri/target/
+setup/target/
+src-tauri/gen/
+.bugagent/
+.claude/
+*.log
+.env*

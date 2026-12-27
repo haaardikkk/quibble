@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-step="hello">
+<meta charset="utf-8"><title>Quibble Setup</title>
+<style>
+@font-face { font-family: Bricolage; src: url(/bricolage.woff2); font-weight: 200 800; } @font-face { font-family: Hanken; src: url(/hanken.woff2); font-weight: 100 900; }
+:root { --text: #f1f3f5; --dim: #b4bbc1; --pen: #ff6d4f; --g1: #4f8cff; --g2: #b07bff; --g3: #ff7a5c; --ease: cubic-bezier(.3, .8, .2, 1);
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='700' height='260'%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.004 1.2' numOctaves='2' seed='4' stitchTiles='stitch'/%3E%3CfeColorMatrix values='4 0 0 0 -1.5 4 0 0 0 -1.5 4 0 0 0 -1.5 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='700' height='260' filter='url(%23b)' opacity='.03'/%3E%3C/svg%3E"); }
+* { box-sizing: border-box; margin: 0; } html, body { height: 100%; overflow: hidden; }
+body { position: relative; font: 16px/1.5 Hanken, sans-serif; color: var(--text); background: var(--grain), linear-gradient(115deg, #ffffff12, #fff0 30%, #ffffff0d 52%, #fff0 75%), linear-gradient(#30353a, #212427); user-select: none; cursor: default; box-shadow: inset 0 1px 0 #ffffff24; }
+button, input { font: inherit; color: inherit; } button { border: 0; background: none; cursor: pointer; } :focus-visible { outline: 2px solid var(--pen); outline-offset: 3px; }
+.top { position: absolute; z-index: 5; inset: 0 0 auto; height: 46px; display: flex; align-items: center; padding-left: 20px; gap: 9px; font: 700 17px Bricolage; } .top svg { color: var(--pen); } .top span { flex: 1; } .top > * { pointer-events: none; } .top button { pointer-events: auto; width: 48px; height: 46px; display: grid; place-items: center; color: var(--dim); } .top button:hover { background: #ffffff14; color: #fff; } .top button:last-child:hover { background: #c42b1c; } .top button svg { color: inherit; width: 14px; stroke: currentColor; stroke-width: 1.6; fill: none; }
+
+/* The shape is the same one all the way through; it only moves. */
+.show { position: absolute; left: 0; top: 0; width: 460px; height: 460px; translate: 220px -25px; scale: .66; transition: translate .9s var(--ease), scale .9s var(--ease); pointer-events: none; } .show canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: #f4f6f7; }
+.show #ring { inset: -20px; width: 500px; height: 500px; transition: opacity .5s; } .noglow #ring { opacity: 0; }
+[data-step="look"] .show { translate: -22px 56px; scale: .82; }
+[data-step="work"] .show { translate: 220px 14px; scale: .85; }
+[data-step="done"] .show { translate: 220px -20px; scale: .66; }
+
+.page { position: absolute; inset: 46px 0 0; visibility: hidden; transition: visibility 0s .3s; } .page > * { opacity: 0; translate: 0 14px; transition: opacity .25s, translate .3s; }
+[data-step="hello"] #hello, [data-step="look"] #look, [data-step="work"] #work, [data-step="done"] #done, [data-step="stop"] #stop { visibility: visible; transition-delay: 0s; }
+[data-step="hello"] #hello > *, [data-step="look"] #look > *, [data-step="work"] #work > *, [data-step="done"] #done > *, [data-step="stop"] #stop > * { opacity: 1; translate: 0; transition: opacity .5s calc(.22s + var(--i, 0) * .07s), translate .7s calc(.22s + var(--i, 0) * .07s) var(--ease); }
+[data-step="stop"] .show { translate: 220px -30px; scale: .6; }
+.low { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 12px; padding: 0 40px 40px; text-align: center; }
+h1 { font: 750 42px/1.05 Bricolage; letter-spacing: -.025em; text-wrap: balance; } h2 { font: 700 31px/1.1 Bricolage; letter-spacing: -.02em; } .dim { color: var(--dim); max-width: 34em; } .btns { display: flex; gap: 10px; margin-top: 8px; }
+.go { height: 48px; padding: 0 28px; border-radius: 13px; font-weight: 700; font-size: 17px; background: var(--pen); color: #1d0a05; box-shadow: inset 0 1px 0 #ffffff66, 0 8px 22px -8px #ff6d4f99; transition: filter .15s, scale .15s; } .go:hover { filter: brightness(1.1); } .go:active, .soft:active { scale: .97; } .soft { height: 48px; padding: 0 22px; border-radius: 13px; font-weight: 650; background: #ffffff14; } .soft:hover { background: #ffffff22; }
+
+#look { left: 440px; padding: 22px 34px 30px 0; display: flex; flex-direction: column; gap: 15px; }
+.shapes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; } .shapes button { display: grid; justify-items: center; padding: 5px 0 8px; border-radius: 14px; font-size: 14px; font-weight: 600; background: #ffffff0d; transition: background .15s, translate .25s var(--ease); } .shapes button:hover { background: #ffffff1c; translate: 0 -2px; } .shapes [aria-pressed="true"] { background: #ffffff1c; box-shadow: 0 0 0 2px var(--pen); } .shapes canvas { width: 66px; height: 66px; color: #f4f6f7; }
+.inks { display: grid; grid-template-columns: repeat(7, 38px); justify-content: space-between; row-gap: 12px; } .inks button, .inks label { position: relative; width: 38px; height: 38px; border-radius: 50%; box-shadow: inset 0 1px 1px #ffffff70, 0 0 0 1px #0007; transition: scale .25s var(--ease); cursor: pointer; } .inks > :hover { scale: 1.12; } .inks [aria-pressed="true"] { box-shadow: 0 0 0 3px #2a2e32, 0 0 0 5px var(--text); }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 14px; } .line b { font-weight: 650; }
+.seg { display: flex; padding: 3px; gap: 2px; border-radius: 11px; background: #0000003d; } .seg button { height: 30px; padding: 0 14px; border-radius: 8px; font-size: 15px; font-weight: 600; color: var(--dim); } .seg [aria-pressed="true"] { background: #ffffff24; color: var(--text); }
+#folder { flex: 1; min-width: 0; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #ffffff2b; background: #0003; user-select: text; font-size: 14px; } #look .btns { margin-top: auto; } #look .go { flex: 1; } .why { color: #ff9a83; min-height: 1.5em; font-size: 15px; } .why:empty { display: none; }
+kbd { font: 650 14px Hanken; padding: 3px 8px; border-radius: 7px; background: #ffffff1f; box-shadow: inset 0 -1px 0 #0005; } .run { width: 240px; height: 5px; border-radius: 3px; background: #ffffff1a; overflow: hidden; } .run i { display: block; width: 40%; height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--g1), var(--g2), var(--g3)); animation: run 1.3s ease-in-out infinite alternate; } @keyframes run { from { translate: -60%; } to { translate: 210%; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition-duration: .01s !important; transition-delay: 0s !important; } }
+</style>
+<div class="top" id="top"><svg width="22" height="22" viewBox="180 170 680 700" fill="none" stroke="currentColor" stroke-width="84" stroke-linecap="round" aria-hidden="true"><path d="M672 262C560 176 330 214 268 420C206 640 372 800 548 776C742 750 832 566 760 400C706 276 566 232 436 268"/><path d="M560 598C640 660 716 738 800 822"/></svg><span>Quibble</span><button data-do="minimize" aria-label="Minimize" tabindex="-1"><svg viewBox="0 0 14 14"><path d="M2 7h10"/></svg></button><button data-do="close" aria-label="Close" tabindex="-1"><svg viewBox="0 0 14 14"><path d="M2 2l10 10M12 2 2 12"/></svg></button></div>
+<div class="show" aria-hidden="true"><canvas id="ring"></canvas><canvas id="orb"></canvas></div>
+
+<section class="page low" id="hello"><h1 style="--i:9">Something's off? Say so.</h1><p class="dim" style="--i:11">Point at anything on your screen and talk. Quibble hands your coding agent the plan.</p><div class="btns" style="--i:13"><button class="go" data-to="look">Make it yours</button></div></section>
+
+<section class="page" id="look"><h2>Who's listening?</h2><p class="dim" style="--i:1">It floats over your work and moves with your voice. You can change it later.</p>
+  <div class="shapes" id="shapes" style="--i:2"></div><div class="inks" id="inks" style="--i:3"></div>
+  <div class="line" style="--i:4"><b>Outline</b><div class="seg" id="glow" role="group" aria-label="Outline"><button data-k="off">None</button><button data-k="solid">Solid</button><button data-k="flow">Gradient</button></div></div>
+  <label class="line" id="where" style="--i:5"><b>Folder</b><input id="folder" spellcheck="false"></label>
+  <p class="why" id="why" role="alert"></p>
+  <div class="btns" style="--i:6"><button class="go" id="install">Install</button></div></section>
+
+<section class="page low" id="work"><h2 id="doing">Moving in</h2><div class="run"><i></i></div><p class="dim">A few seconds. No administrator needed.</p></section>
+<section class="page low" id="stop"><h2>Quibble is open</h2><p class="dim">Save the note you're talking into first. Then it can be closed and replaced. Your notes stay.</p><div class="btns"><button class="soft" data-to="look">Back</button><button class="go" id="shut">Close it and go on</button></div></section>
+<section class="page low" id="done"><h2 id="ready">Quibble is ready</h2><p class="dim" style="--i:1">In any app, press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>N</kbd> and say what's off. The first time you open it, Quibble downloads its speech model (482 MB, once).</p><div class="btns" style="--i:2"><button class="soft" data-do="close">Later</button><button class="go" id="open">Open Quibble</button></div></section>
+<script>/*orb.js*/</script>
+<script>
+const $ = (s) => document.querySelector(s), root = document.documentElement, start = window.start ?? { look: {}, folder: "C:\\Users\\You\\AppData\\Local\\Quibble" };
+const send = (m) => window.ipc?.postMessage(JSON.stringify(m));
+const look = { orbShape: start.look.orbShape ?? "sphere", orbColor: start.look.orbColor ?? "", orbGlow: start.look.orbGlow ?? true, ring: start.look.ring ?? "flow", ringSolid: start.look.ringSolid ?? "#ffffff", ringColors: start.look.ringColors ?? "#2fd673,#3b7cff,#ff4a4a" };
+const INKS = [["", "Steel"], ["#ff6d4f", "Red pencil"], ["#f2b84b", "Brass"], ["#62d39a", "Green"], ["#5cc3ee", "Sky"], ["#a48bff", "Violet"], ["#ff7eb6", "Pink"], ...quibbleBlends];
+const orb = quibbleOrb($("#orb"), { shape: look.orbShape, color: look.orbColor }), ring = quibbleRing($("#ring"), 226), small = [], speak = quibbleSpeech();
+orb.gather(1900);
+for (const [k, name] of quibbleShapes) { const b = document.createElement("button"), c = document.createElement("canvas"); b.append(c, name); b.onclick = () => pick({ orbShape: k }); b.dataset.k = k; $("#shapes").append(b); small.push([k, quibbleOrb(c, { shape: k })]); }
+for (const [c, name] of INKS) { const b = document.createElement("button"); b.title = name; b.setAttribute("aria-label", name); b.dataset.k = c; b.style.background = c.includes(",") ? `linear-gradient(160deg, ${c})` : c || "linear-gradient(135deg, #f4f6f7, #59616a)"; b.onclick = () => pick({ orbColor: c }); $("#inks").append(b); }
+function pick(v) {
+  Object.assign(look, v);
+  orb.style({ shape: look.orbShape, color: look.orbColor });
+  small.forEach(([k, o]) => o.style({ shape: k, color: look.orbColor }));
+  document.querySelectorAll("#shapes button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === look.orbShape));
+  document.querySelectorAll("#inks button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === look.orbColor));
+  const c = (look.orbColor || "#ffffff,#7fc4ff,#c9dcec").split(",");
+  [c[0], c[1] ?? c[0], c.at(-1)].forEach((x, i) => root.style.setProperty("--g" + (i + 1), x));
+  root.classList.toggle("noglow", !look.orbGlow); const way = look.orbGlow ? look.ring : "off"; document.querySelectorAll("#glow button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.k === way)); ring.style(look.ring === "solid" ? look.ringSolid : look.ringColors);
+}
+pick({});
+// Say a few words whenever something is picked, to show how it moves.
+let talk = 0; const chat = (ms) => (talk = performance.now() + ms);
+setInterval(() => { const step = root.dataset.step, on = step === "work" || performance.now() < talk; const bands = step === "work" ? Array.from({ length: 16 }, (_, b) => (b > 3 && b < 11 ? 0.75 : b < 3 ? 0.25 + 0.25 * Math.sin(performance.now() / 420) : 0)) : speak(on); orb.hear(bands); ring.hear(bands); }, 33);
+$("#shapes").addEventListener("click", () => chat(2600)); $("#inks").addEventListener("click", () => chat(1400));
+const go = (step) => { root.dataset.step = step; if (step === "look") chat(2200); };
+$("#folder").value = start.folder; $("#where").hidden = !!start.update; if (start.update) { $("#where").style.display = "none"; $("#install").textContent = "Update Quibble"; $("#doing").textContent = "Settling in the new version"; $("#ready").textContent = "Quibble is up to date"; }
+let began = 0, exe = "";
+const install = (shut) => { $("#why").textContent = ""; began = performance.now(); go("work"); send({ do: "install", look, folder: $("#folder").value, shut }); };
+$("#install").onclick = () => install(false); $("#shut").onclick = () => install(true); $("#open").onclick = () => send({ do: "start", exe });
+$("#glow").onclick = (e) => { const k = e.target.dataset.k; if (k) pick(k === "off" ? { orbGlow: false } : { orbGlow: true, ring: k }); chat(1400); };
+// It is often done at once; the movement still gets to finish.
+window.tell = (m) => setTimeout(() => {
+  if (m.step === "done") { exe = m.exe; go("done"); orb.beat(); chat(1800); $("#open").focus({ focusVisible: false }); }
+  else if (m.step === "open") go("stop");
+  else { $("#why").textContent = m.why; go("look"); }
+}, Math.max(0, (m.step === "done" ? 2200 : 500) - (performance.now() - began)));
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-do], [data-to]"); if (b?.dataset.to) go(b.dataset.to); else if (b) send({ do: b.dataset.do }); });
+$("#top").addEventListener("mousedown", (e) => { if (e.button === 0 && !e.target.closest("button")) send({ do: "drag" }); });
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+</script>

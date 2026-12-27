@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quibble: point at what's off and say so</title>
+<meta name="description" content="A free, open source Windows app. Point at what's off, say it out loud, and hand your coding agent a plan with the pictures in it. Speech is understood on your own PC.">
+<!-- The GitHub repository, e.g. https://github.com/you/quibble. Downloads and source links use it. -->
+<meta name="quibble-repo" content="https://github.com/haaardikkk/quibble">
+<meta property="og:title" content="Quibble: something's off? Say so.">
+<meta property="og:description" content="Point, talk, and hand your coding agent the plan. Free, offline, open source.">
+<link rel="icon" href="assets/icon.svg">
+<link rel="preload" href="assets/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !location.hash) document.documentElement.classList.add("intro");</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="glass" gradientUnits="userSpaceOnUse" x1="3" y1="2" x2="20" y2="22"><stop stop-color="#35b6f5"/><stop offset=".55" stop-color="#0a7ad8"/><stop offset="1" stop-color="#0a4fa6"/></linearGradient></svg>
+<div class="curtain" id="curtain" aria-hidden="true"><svg class="wordmark" viewBox="0 0 372 122"><path class="o" transform="translate(-18 -12) scale(.125)" d="M672 262C560 176 330 214 268 420C206 640 372 800 548 776C742 750 832 566 760 400C706 276 566 232 436 268"/><text x="95" y="83" textLength="268" lengthAdjust="spacingAndGlyphs">uibble</text><path class="tail" pathLength="1" d="M362 104C290 98 200 101 132 106C100 108 76 90 53 60"/></svg></div>
+<header class="top">
+  <a class="brand" href="#main" aria-label="Quibble, back to the top"><svg class="wordmark" viewBox="0 0 372 122" aria-hidden="true"><path class="o" transform="translate(-18 -12) scale(.125)" d="M672 262C560 176 330 214 268 420C206 640 372 800 548 776C742 750 832 566 760 400C706 276 566 232 436 268"/><text x="95" y="83" textLength="268" lengthAdjust="spacingAndGlyphs">uibble</text><path class="tail" pathLength="1" d="M362 104C290 98 200 101 132 106C100 108 76 90 53 60"/></svg></a>
+  <nav aria-label="Page"><a href="#talk">How it works</a><a href="#private">Privacy</a><a href="#questions">Questions</a><a class="src" href="#download">Source</a></nav>
+  <a class="btn small" href="#download"><svg class="win" viewBox="0 0 24 24" aria-hidden="true"><path fill="url(#glass)" d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>Download</a>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="hero-say">
+      <h1>Something's <span class="ringed">off?<svg viewBox="0 0 240 130" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M178 14C120 -4 24 10 10 62C-2 112 96 126 150 118C214 108 246 74 226 42C208 12 130 4 74 20"/></svg></span> Say so.</h1>
+      <p>Point at anything you're building and talk. Quibble writes down what you meant, takes the pictures, and hands your coding agent the plan.</p>
+      <div class="get"><a class="btn dl-setup" href="#download"><svg class="win" viewBox="0 0 24 24" aria-hidden="true"><path fill="url(#glass)" d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>Download for Windows</a><span>Free and open source.<br>No account, no API key.</span></div>
+    </div>
+    <div class="hero-orb"><canvas id="big" aria-hidden="true"></canvas><button type="button" class="plate-btn" id="mic" aria-pressed="false">Let it hear you</button><p id="mic-say">Your voice stays in this page.</p></div>
+  </section>
+
+  <section class="stage-wrap" aria-label="A capture, start to finish">
+    <div class="stage" id="stage">
+      <div class="site" aria-hidden="true">
+        <div class="site-bar"><i></i><i></i><i></i><span>staging.trailhead.app</span></div>
+        <div class="site-in">
+          <p class="site-logo">Trailhead</p>
+          <h2>Ridge Line,<br>12 km</h2>
+          <p class="site-text">Steep start, long views. Allow five hours.</p>
+          <span class="cta" id="cta">Book a guide</span>
+          <svg class="hill" viewBox="0 0 400 220" preserveAspectRatio="none"><path d="M0 190C60 170 80 90 140 100S220 190 270 130 350 40 400 60V220H0Z"/></svg>
+          <svg class="ring" id="ring" viewBox="0 0 240 90" preserveAspectRatio="none"><path pathLength="1" d="M186 10C120 -2 22 8 9 42C-2 80 96 88 152 82C216 76 246 52 228 30C210 8 130 4 70 14"/></svg>
+        </div>
+      </div>
+      <div class="sheet" aria-hidden="true">
+        <p class="sheet-title" id="title">New note</p>
+        <p class="line" id="l1">Okay so, <del>um,</del> this button is basically invisible.</p>
+        <div class="thumb" id="thumb"><span>1</span><em>Book a guide</em><svg viewBox="0 0 240 90" preserveAspectRatio="none"><path d="M186 10C120 -2 22 8 9 42C-2 80 96 88 152 82C216 76 246 52 228 30C210 8 130 4 70 14"/></svg></div>
+        <p class="line" id="l2"><del>Make it blue. Scratch that.</del> Make it green.</p>
+        <p class="sent" id="sent">Opened in Claude Code</p>
+      </div>
+      <div class="heard" aria-hidden="true"><div class="ball"><canvas id="ball"></canvas></div><p id="words"><span>Make it green.</span></p></div>
+      <svg class="hand" id="hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5V19l4.2-3.9 2.7 6.1 2.9-1.3-2.7-6 5.7-.5Z"/></svg>
+    </div>
+    <div class="stage-foot"><p id="say">You point and talk. The picture, the clean-up and the plan happen on their own.</p><button id="again" type="button">Play it again</button></div>
+  </section>
+
+  <section class="talk" id="talk">
+    <div class="say">
+      <h2>It knows what "this" is</h2>
+      <p>Press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>N</kbd> in any app and start. When you say "this button" or "right here", Quibble goes back to that moment, keeps the screen, and rings the spot you were pointing at.</p>
+      <p>Want one now? Say "take a screenshot over here" and it's taken before you finish the sentence. Or drag out a detail with <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd>.</p>
+    </div>
+    <figure><img src="assets/note.png" width="1280" height="900" alt="A note in Quibble: spoken sentences with a screenshot between them, and a red ring around a faint Book a guide button." loading="lazy"></figure>
+  </section>
+
+  <section class="float" id="float">
+    <div class="say">
+      <h2>Small until you point at it</h2>
+      <p>All that floats over your work is a ball of dots, or a cat, if you prefer. It moves with your voice, and when you're quiet it's still.</p>
+      <p>Point at it for your words and the buttons. This one works, so try them.</p>
+      <div class="pick" id="pick" role="group" aria-label="Shape"></div><div class="pick inks" id="pick-ink" role="group" aria-label="Colour"></div>
+      <div class="line-pick"><div class="seg" id="pick-ring" role="group" aria-label="Outline"><button type="button" data-k="flow">Gradient outline</button><button type="button" data-k="solid">Solid</button><button type="button" data-k="off">None</button></div><div class="wells" id="wells"></div></div>
+    </div>
+    <div class="dock" id="dock">
+      <div class="room" id="bar">
+        <div class="bar"><div class="bar-in">
+          <div class="bar-side"><p id="bar-words">Point at it and say what's off.</p><div class="where">Trailhead</div></div>
+          <div class="bar-side"><div class="corner"><time id="bar-time">0:00</time><button type="button" data-do="next" title="Save this and start a new note" aria-label="Save this and start a new note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" data-do="close" title="Close and save the note" aria-label="Close and save the note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+            <div class="bar-row"><button type="button" class="ic on" aria-pressed="true" data-do="mic" title="Microphone" aria-label="Microphone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button type="button" class="ic" data-do="shot" title="Take a screenshot" aria-label="Take a screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3v12H4zM12 16a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/></svg><b id="bar-shots" hidden>0</b></button><button type="button" class="ic" aria-pressed="false" data-do="pen" title="Draw a box on the screen" aria-label="Draw a box on the screen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3"/></svg></button><button type="button" class="save" data-do="close">Save</button></div></div>
+        </div></div>
+        <div class="ball"><canvas id="ball2" aria-hidden="true"></canvas></div><canvas id="flow" aria-hidden="true"></canvas>
+      </div>
+      <div class="after" id="after" hidden><p id="after-say">Saved to Trailhead</p><button type="button" class="plate-btn" data-do="new">New note</button></div>
+      <svg class="dock-ink" id="dock-ink" aria-hidden="true"><rect rx="3"/></svg>
+      <p class="tip" id="tip">Point at it</p>
+    </div>
+  </section>
+
+  <section class="mind">
+    <div class="mind-head">
+      <h2>Change your mind out loud</h2>
+      <p>Say "scratch that" and your last sentence is gone. "Um", stutters and silences go too. The original words are always one click away.</p>
+      <div class="seg" role="group" aria-label="Show the note"><button type="button" aria-pressed="false" data-v="raw">As I said it</button><button type="button" aria-pressed="true" data-v="marked">Marked up</button><button type="button" aria-pressed="false" data-v="clean">Cleaned up</button></div>
+    </div>
+    <div class="paper" id="paper" data-v="marked">
+      <p><span class="w">Okay </span><span class="w">so, </span><span class="w gone">um, </span><span class="w">I'm </span><span class="w">on </span><span class="w">the </span><span class="w">trail </span><span class="w">page </span><span class="w">and </span><span class="w gone">uh, </span><span class="w">the </span><span class="w">labels </span><span class="w">under </span><span class="w">the </span><span class="w">chart </span><span class="w">are </span><span class="w">on </span><span class="w">top </span><span class="w">of </span><span class="w">each </span><span class="w">other. </span></p>
+      <p><span class="w gone">Let's </span><span class="w gone">drop </span><span class="w gone">the </span><span class="w gone">reviews </span><span class="w gone">section. </span><span class="w gone">Scratch </span><span class="w gone">that. </span><span class="w">Keep </span><span class="w">the </span><span class="w">reviews, </span><span class="w">but </span><span class="w">collapse </span><span class="w">them </span><span class="w">after </span><span class="w">three. </span></p>
+      <p><span class="w">The </span><span class="w">weather </span><span class="w gone">should, </span><span class="w gone">should </span><span class="w">should </span><span class="w">go </span><span class="w">at </span><span class="w">the </span><span class="w">top, </span><span class="w">and </span><span class="w">we </span><span class="w">store </span><span class="w">it </span><span class="w">all </span><span class="w">in </span><span class="w gone">super </span><span class="w gone">base </span><span class="w new">Supabase. </span></p>
+    </div>
+  </section>
+
+  <section class="tongues" id="languages">
+    <div class="say">
+      <h2>Say it in your language</h2>
+      <p>English is ready from the start. Need another one? Open Models in the settings and download it once. It runs on your PC too, just as free.</p>
+    </div>
+    <ul>
+      <li><p class="heard-as" lang="en">This button is basically invisible.</p><b>English</b><span>Included. The fastest and most exact.</span></li>
+      <li><p class="heard-as" lang="de">Der Button ist kaum zu sehen.</p><b>English and 24 European languages</b><span>488 MB. Just as fast, and it works out which one you're speaking.</span></li>
+      <li><p class="heard-as" lang="hi">यह बटन तो दिखता ही नहीं है।</p><b>Hindi and about 100 languages</b><span>564 MB. Slower: your words appear a few seconds after each sentence.</span></li>
+    </ul>
+  </section>
+
+  <section class="hand-over">
+    <h2>Then hand it over</h2>
+    <div class="ways">
+      <div class="plan">
+        <pre aria-label="Part of a plan file" id="plan"><span class="pl b"># The book a guide button is basically invisible</span><span class="pl ">&nbsp;</span><span class="pl ">This button is basically invisible.</span><span class="pl ">&nbsp;</span><span class="pl u">![Screenshot 1](shot-1.jpg)</span><span class="pl ">&nbsp;</span><span class="pl ">Make it green. Keep the reviews, but collapse</span><span class="pl ">them after three.</span><span class="pl ">&nbsp;</span><span class="pl i">---</span><span class="pl i">Turn this into a short list of tasks, open each</span><span class="pl i">picture when its task comes up, then carry the</span><span class="pl i">tasks out one by one.</span></pre>
+      </div>
+      <dl>
+        <div><dt>Claude Code</dt><dd>One button opens it in your project's folder with the plan and pictures already loaded.</dd></div>
+        <div><dt>Cursor, Codex, anything else</dt><dd>"Copy for agent" puts the words and the picture paths on your clipboard.</dd></div>
+        <div><dt>A person</dt><dd>Export one web page with everything in it. They don't need the app.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="private" id="private">
+    <h2>Your voice stays on your PC</h2>
+    <div class="stay">
+      <p class="big">There's no server to send it to. The speech model runs on your own processor, so there's no bill to pay and no key to paste.</p>
+      <svg class="scene" id="scene" viewBox="0 0 560 250" role="img" aria-label="Your voice goes to the speech model and into your note, all inside your PC. The line to the internet is cut.">
+        <rect class="pc" pathLength="1" x="6" y="30" width="392" height="190" rx="18"/><text x="26" y="62" class="lab">Your PC</text>
+        <path class="way" d="M88 136H188M246 136H322"/>
+        <g class="node"><circle cx="62" cy="136" r="27"/><path d="M62 122a5 5 0 0 0-5 5v8a5 5 0 0 0 10 0v-8a5 5 0 0 0-5-5ZM51 134a11 11 0 0 0 22 0M62 145v6"/></g>
+        <g class="node"><circle cx="217" cy="136" r="29"/><g class="dots"><circle cx="205" cy="128" r="2"/><circle cx="217" cy="122" r="2.4"/><circle cx="229" cy="128" r="2"/><circle cx="203" cy="140" r="2"/><circle cx="217" cy="137" r="3"/><circle cx="231" cy="140" r="2"/><circle cx="210" cy="150" r="2"/><circle cx="224" cy="150" r="2"/></g></g>
+        <g class="node"><rect x="322" y="106" width="48" height="60" rx="7"/><path class="lines" pathLength="1" d="M332 122h28M332 134h28M332 146h18"/></g>
+        <circle class="spark s1" r="5" cx="88" cy="136"/><circle class="spark s2" r="5" cx="246" cy="136"/>
+        <path class="out" d="M398 124H470"/><text x="482" y="130" class="lab dim">Internet</text>
+        <path class="cut" pathLength="1" d="M422 108l24 32M446 108l-24 32"/>
+      </svg>
+    </div>
+    <table>
+      <tbody>
+        <tr><th scope="row">Your voice and your screen</th><td>Recorded and understood on this PC</td></tr>
+        <tr><th scope="row">Your notes</th><td>Plain files in a folder you can open and back up</td></tr>
+        <tr><th scope="row">The internet</th><td>Downloads the speech models you choose once, and looks for updates if you leave that on</td></tr>
+        <tr><th scope="row">What an agent sees</th><td>Only the note you hand it</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="rest">
+    <h2>And the small things</h2>
+    <ul>
+      <li class="tile t-pen"><div class="art" aria-hidden="true"><i class="pg"></i><svg viewBox="0 0 120 70"><rect pathLength="1" x="22" y="16" width="62" height="34" rx="2"/></svg><i class="cur"></i></div><b>Draw while you talk</b><p>Say "draw a box", drag it, say "take a screenshot". The box is in the picture.</p></li>
+      <li class="tile t-lib"><div class="art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><b>One library</b><p>Every screenshot you ever took, sorted by project.</p></li>
+      <li class="tile t-word"><div class="art" aria-hidden="true"><span>next js</span><span>Next.js</span></div><b>Learns your names</b><p>Add "Next.js" once and it's spelled right from then on.</p></li>
+      <li class="tile t-find"><div class="art" aria-hidden="true"><span class="q">button</span><i></i><i class="hit"></i><i></i></div><b>Finds every word</b><p><kbd>Ctrl</kbd> <kbd>K</kbd> searches everything you ever said.</p></li>
+      <li class="tile t-merge"><div class="art" aria-hidden="true"><i></i><i></i></div><b>Drop to merge</b><p>Put one note on another and they become one, in the order you said them.</p></li>
+      <li class="tile t-up"><div class="art" aria-hidden="true"><span class="up">Update</span><i class="cur"></i></div><b>One press and it's new</b><p>Quibble finds new versions and installs them when you press Update, or by itself if you allow it.</p></li>
+    </ul>
+    <figure><img src="assets/board.png" width="1280" height="840" alt="Quibble's board: notes as cards, grouped by day and sorted into projects." loading="lazy"></figure>
+  </section>
+
+  <section class="questions" id="questions">
+    <h2>Questions</h2>
+    <div>
+      <details><summary>What does it cost?</summary><p>Nothing. It's open source under the MIT license, and it uses no paid service, so there's nothing to charge for. If it saves you time, you can <a href="https://buymeacoffee.com/haaardikkk">buy its developer a coffee</a>.</p></details>
+      <details><summary>Which languages does it understand?</summary><p>English from the start, with NVIDIA's open Parakeet v2 model. In the settings, under Models, you can add 24 more European languages (Parakeet Ultra) or Hindi and about 100 others (Whisper Turbo). Commands like "take a screenshot" are in English; the shortcuts work whatever you speak.</p></details>
+      <details><summary>What do I need to run it?</summary><p>64-bit Windows 10 or 11, a microphone, about 1 GB of free memory while it runs and 1.6 GB of free disk space to set up. No graphics card is needed.</p></details>
+      <details><summary>Windows says it doesn't recognise the app. Is that normal?</summary><p>Yes. Windows shows that for apps without a paid signing certificate. Choose "More info", then "Run anyway". The source is public if you'd rather build it yourself.</p></details>
+      <details><summary>Is it always listening?</summary><p>No. The microphone opens when you press the shortcut and closes when you save. If you forget, it saves by itself after a quiet minute.</p></details>
+      <details><summary>Does it take pictures of my screen all the time?</summary><p>Only while you're recording. The last half minute is held in memory so it can go back to "this". Only the pictures that end up in your note are saved.</p></details>
+    </div>
+  </section>
+
+  <section class="download" id="download">
+    <h2>Next time, just say it</h2>
+    <div class="files">
+      <a class="file main dl-setup" href="#download"><b><svg class="win" viewBox="0 0 24 24" aria-hidden="true"><path fill="url(#glass)" d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>Installer</b><span>10 MB. Downloads the speech model (482 MB) the first time you open it, and can update itself.</span></a>
+      <a class="file dl-zip" href="#download"><b>Portable zip</b><span>486 MB with the speech model inside. Unzip it, run Quibble.exe, stay offline.</span></a>
+    </div>
+    <p id="soon" class="soon" hidden>The first release isn't out yet.</p>
+    <p class="needs">For 64-bit Windows 10 and 11.</p>
+    <div class="coffee"><p>Quibble is made by one person and stays free. If it saves you an afternoon, a coffee keeps it going.</p><a class="plate-btn" href="https://buymeacoffee.com/haaardikkk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM17 10h1.5a2.75 2.75 0 0 1 0 5.5H17M8 2.5v3M12.5 2.5v3"/></svg>Buy me a coffee</a></div>
+  </section>
+</main>
+
+<footer>
+  <p>Quibble is MIT licensed. <a class="src" href="#download">Source</a> <a href="https://buymeacoffee.com/haaardikkk">Buy me a coffee</a></p>
+  <p>Speech by <a href="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2">NVIDIA Parakeet</a> (CC BY 4.0), <a href="https://github.com/openai/whisper">OpenAI Whisper</a>, <a href="https://github.com/k2-fsa/sherpa-onnx">sherpa-onnx</a> and <a href="https://github.com/snakers4/silero-vad">Silero VAD</a>. Not affiliated with NVIDIA, OpenAI or Anthropic.</p>
+</footer>
+<script src="orb.js"></script>
+<script src="words.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

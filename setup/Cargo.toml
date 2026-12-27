@@ -1,0 +1,23 @@
+[package]
+name = "quibble-setup"
+version = "0.6.0"
+edition = "2021"
+description = "Installs Quibble"
+license = "MIT"
+
+# The window people see. The installer that does the work is made by `npm run tauri build` and carried inside.
+[dependencies]
+tao = "0.38"
+wry = "0.58"
+serde_json = "1"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+tauri-winres = "0.3"
+
+[profile.release]
+strip = true
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
