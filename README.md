@@ -2,6 +2,8 @@
 
 **Something's off? Say so.** Point at anything you're building, say what's wrong with it, and hand your coding agent a plan with the pictures in it.
 
+[Website](https://haaardikkk.github.io/quibble/) · [Download](https://github.com/haaardikkk/quibble/releases/latest)
+
 Quibble is a free Windows app. Speech is transcribed on your own PC: no account, no API key, no bill, no internet after setup.
 
 ## What it does
@@ -60,7 +62,7 @@ npm run tauri build
 3. Put the speech model in `models/`, then run `npm run tauri build` and `scripts/portable.ps1 -Zip`. To keep your user folder's name out of the program files, first set `RUSTFLAGS` to `-C target-feature=+crt-static --remap-path-prefix=C:\Users\you=home`. The files land in `release/`.
 4. Make a GitHub release tagged like `v0.2.0` and attach `Quibble-Setup.exe` and `Quibble-portable.zip` under exactly those names. Apps already installed find it by themselves.
 
-`site/` is the website: plain files, ready for GitHub Pages or any host.
+`site/` is the website, plain files. Every push that changes it publishes it to GitHub Pages.
 
 ## Develop
 
