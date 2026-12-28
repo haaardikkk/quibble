@@ -20,7 +20,7 @@
 <div class="curtain" id="curtain" aria-hidden="true"><svg class="wordmark" viewBox="0 0 372 122"><path class="o" transform="translate(-18 -12) scale(.125)" d="M672 262C560 176 330 214 268 420C206 640 372 800 548 776C742 750 832 566 760 400C706 276 566 232 436 268"/><text x="95" y="83" textLength="268" lengthAdjust="spacingAndGlyphs">uibble</text><path class="tail" pathLength="1" d="M362 104C290 98 200 101 132 106C100 108 76 90 53 60"/></svg></div>
 <header class="top">
   <a class="brand" href="#main" aria-label="Quibble, back to the top"><svg class="wordmark" viewBox="0 0 372 122" aria-hidden="true"><path class="o" transform="translate(-18 -12) scale(.125)" d="M672 262C560 176 330 214 268 420C206 640 372 800 548 776C742 750 832 566 760 400C706 276 566 232 436 268"/><text x="95" y="83" textLength="268" lengthAdjust="spacingAndGlyphs">uibble</text><path class="tail" pathLength="1" d="M362 104C290 98 200 101 132 106C100 108 76 90 53 60"/></svg></a>
-  <nav aria-label="Page"><a href="#talk">How it works</a><a href="#private">Privacy</a><a href="#questions">Questions</a><a class="src" href="#download">Source</a></nav>
+  <nav aria-label="Page"><a href="#talk">How it works</a><a href="#commands">Commands</a><a href="#private">Privacy</a><a href="#questions">Questions</a><a class="src" href="#download">Source</a></nav>
   <a class="btn small" href="#download"><svg class="win" viewBox="0 0 24 24" aria-hidden="true"><path fill="url(#glass)" d="M2 2h9.4v9.4H2zM12.6 2H22v9.4h-9.4zM2 12.6h9.4V22H2zM12.6 12.6H22V22h-9.4z"/></svg>Download</a>
 </header>
 
@@ -64,7 +64,7 @@
     <div class="say">
       <h2>It knows what "this" is</h2>
       <p>Press <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>N</kbd> in any app and start. When you say "this button" or "right here", Quibble goes back to that moment, keeps the screen, and rings the spot you were pointing at.</p>
-      <p>Want one now? Say "take a screenshot over here" and it's taken before you finish the sentence. Or drag out a detail with <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd>.</p>
+      <p>Want just a detail? Drag it out with <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>S</kbd>.</p>
     </div>
     <figure><img src="assets/note.png" width="1280" height="900" alt="A note in Quibble: spoken sentences with a screenshot between them, and a red ring around a faint Book a guide button." loading="lazy"></figure>
   </section>
@@ -92,10 +92,50 @@
     </div>
   </section>
 
+  <section class="orders" id="commands">
+    <h2>Say it and it's done</h2>
+    <article class="order" id="draw">
+      <div class="say">
+        <h3>"Draw a box"</h3>
+        <p>Your mouse turns into a red pen. Drag it around what you mean and keep talking. The box stays on your screen, ready for the picture.</p>
+        <p class="also">"Make a box" works too. Try it with your mouse: drag one on this page.</p>
+        <button type="button" class="plate-btn again">Say it again</button>
+      </div>
+      <div class="act">
+        <div class="win-page chart" aria-hidden="true"><b>Visitors this week</b><div class="bars"><i style="--h:44%"></i><i style="--h:63%"></i><i style="--h:52%"></i><i style="--h:81%"></i><i style="--h:70%"></i><i style="--h:96%"></i><i style="--h:58%"></i></div><div class="mess"><span>Monday</span><span>Tuesday</span><span>Wednesday</span><span>Thursday</span><span>Friday</span><span>Saturday</span><span>Sunday</span></div></div>
+        <svg class="ink" aria-hidden="true"><rect rx="3"/></svg><div class="heard" aria-hidden="true"><div class="ball"><canvas></canvas></div><p><span>Draw a box.</span></p></div><svg class="hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5V19l4.2-3.9 2.7 6.1 2.9-1.3-2.7-6 5.7-.5Z"/></svg>
+      </div>
+    </article>
+    <article class="order turned" id="shoot">
+      <div class="say">
+        <h3>"Take a screenshot"</h3>
+        <p>The picture is taken before you finish the sentence, and lands in your note right between the words you said. If you drew a box, it's in the picture.</p>
+        <p class="also">"Grab a screenshot" or "take a picture of this" work too.</p>
+        <button type="button" class="plate-btn again">Say it again</button>
+      </div>
+      <div class="act">
+        <div class="screen" aria-hidden="true"><em>Trailhead</em><b>Ridge Line,<br>12 km</b><u>Book a guide</u><svg viewBox="0 0 400 220" preserveAspectRatio="none"><path d="M0 190C60 170 80 90 140 100S220 190 270 130 350 40 400 60V220H0Z"/></svg><s></s></div>
+        <div class="leaf" aria-hidden="true"><b>The button is hard to see</b><i></i><i></i><div class="slot"></div><i></i><i class="short"></i></div>
+        <div class="flash" aria-hidden="true"></div><div class="heard" aria-hidden="true"><div class="ball"><canvas></canvas></div><p><span>Take a screenshot.</span></p></div>
+      </div>
+    </article>
+    <article class="order" id="scratch">
+      <div class="say">
+        <h3>"Scratch that"</h3>
+        <p>Said the wrong thing? Your last sentence is gone, and your agent never sees it. Then just say what you meant.</p>
+        <p class="also">"Undo that" works too, and "delete the last word" takes back only one.</p>
+        <button type="button" class="plate-btn again">Say it again</button>
+      </div>
+      <div class="act">
+        <div class="leaf" aria-hidden="true"><p class="first">The title gets lost on this page.</p><p class="bad"><span>Make</span> <span>the</span> <span>title</span> <span>bright</span> <span>red.</span><i class="strike"></i></p><p class="good">Just make it bigger.</p></div><div class="heard" aria-hidden="true"><div class="ball"><canvas></canvas></div><p><span>Scratch that.</span></p></div>
+      </div>
+    </article>
+  </section>
+
   <section class="mind">
     <div class="mind-head">
-      <h2>Change your mind out loud</h2>
-      <p>Say "scratch that" and your last sentence is gone. "Um", stutters and silences go too. The original words are always one click away.</p>
+      <h2>Talk the way you talk</h2>
+      <p>"Um", stutters and silences go, and the names you taught it are spelled right. The original words are always one click away.</p>
       <div class="seg" role="group" aria-label="Show the note"><button type="button" aria-pressed="false" data-v="raw">As I said it</button><button type="button" aria-pressed="true" data-v="marked">Marked up</button><button type="button" aria-pressed="false" data-v="clean">Cleaned up</button></div>
     </div>
     <div class="paper" id="paper" data-v="marked">
@@ -134,8 +174,9 @@
   <section class="private" id="private">
     <h2>Your voice stays on your PC</h2>
     <div class="stay">
-      <p class="big">There's no server to send it to. The speech model runs on your own processor, so there's no bill to pay and no key to paste.</p>
-      <svg class="scene" id="scene" viewBox="0 0 560 250" role="img" aria-label="Your voice goes to the speech model and into your note, all inside your PC. The line to the internet is cut.">
+      <p class="big">There's no server to send it to. The speech model runs on your own processor, so there's no bill to pay and no key to paste. Pull the cable out and it still works.</p>
+      <div class="pc-room"><canvas id="pc" role="img" aria-label="A laptop under a dome of dots, with the internet cable unplugged. A voice streams into the screen and becomes a note. Dots that fly outwards hit the dome and fall back in."></canvas><span class="tag" aria-hidden="true">The internet</span><p class="turn">Drag to look around</p>
+      <svg class="scene" viewBox="0 0 560 250" role="img" aria-label="Your voice goes to the speech model and into your note, all inside your PC. The line to the internet is cut.">
         <rect class="pc" pathLength="1" x="6" y="30" width="392" height="190" rx="18"/><text x="26" y="62" class="lab">Your PC</text>
         <path class="way" d="M88 136H188M246 136H322"/>
         <g class="node"><circle cx="62" cy="136" r="27"/><path d="M62 122a5 5 0 0 0-5 5v8a5 5 0 0 0 10 0v-8a5 5 0 0 0-5-5ZM51 134a11 11 0 0 0 22 0M62 145v6"/></g>
@@ -144,7 +185,7 @@
         <circle class="spark s1" r="5" cx="88" cy="136"/><circle class="spark s2" r="5" cx="246" cy="136"/>
         <path class="out" d="M398 124H470"/><text x="482" y="130" class="lab dim">Internet</text>
         <path class="cut" pathLength="1" d="M422 108l24 32M446 108l-24 32"/>
-      </svg>
+      </svg></div>
     </div>
     <table>
       <tbody>
@@ -159,7 +200,7 @@
   <section class="rest">
     <h2>And the small things</h2>
     <ul>
-      <li class="tile t-pen"><div class="art" aria-hidden="true"><i class="pg"></i><svg viewBox="0 0 120 70"><rect pathLength="1" x="22" y="16" width="62" height="34" rx="2"/></svg><i class="cur"></i></div><b>Draw while you talk</b><p>Say "draw a box", drag it, say "take a screenshot". The box is in the picture.</p></li>
+      <li class="tile t-end"><div class="art" aria-hidden="true"><span>Stop the recording</span><i></i></div><b>Ends when you say so</b><p>"Stop the recording" saves your note. "Start a new note" saves it and goes on.</p></li>
       <li class="tile t-lib"><div class="art" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><b>One library</b><p>Every screenshot you ever took, sorted by project.</p></li>
       <li class="tile t-word"><div class="art" aria-hidden="true"><span>next js</span><span>Next.js</span></div><b>Learns your names</b><p>Add "Next.js" once and it's spelled right from then on.</p></li>
       <li class="tile t-find"><div class="art" aria-hidden="true"><span class="q">button</span><i></i><i class="hit"></i><i></i></div><b>Finds every word</b><p><kbd>Ctrl</kbd> <kbd>K</kbd> searches everything you ever said.</p></li>
@@ -200,5 +241,7 @@
 <script src="orb.js"></script>
 <script src="words.js"></script>
 <script src="script.js"></script>
+<script src="pc.js"></script>
+<script src="say.js"></script>
 </body>
 </html>

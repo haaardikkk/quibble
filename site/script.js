@@ -112,7 +112,6 @@ if (!still) { paper.dataset.v = "raw"; segs.forEach((x) => x.setAttribute("aria-
 document.querySelectorAll(".pl, .ways dl > div, .private tr").forEach((e) => e.style.setProperty("--i", [...e.parentElement.children].indexOf(e)));
 if (!still) {
   for (const [el, at] of [[$("#plan"), 0.4], [$(".ways"), 0.4], [$(".private table"), 0.4]]) { el.classList.add("wait"); once(el, () => el.classList.remove("wait"), at); }
-  once($("#scene"), () => $("#scene").classList.add("go"));
   document.querySelectorAll(".tile").forEach((t) => {
     const act = () => { t.classList.remove("go"); void t.offsetWidth; t.classList.add("go"); };
     once(t, act, 0.6);
