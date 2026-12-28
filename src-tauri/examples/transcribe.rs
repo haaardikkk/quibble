@@ -40,6 +40,7 @@ fn main() {
 
 fn watch(e: &asr::Engine, pcm: &[f32]) {
     let mut sp = asr::Splitter::new(e.vad().expect("vad"));
+    let mut follow = asr::Follower::default();
     let (mut steady, mut raw, mut held) = (asr::Steady::default(), String::new(), String::new());
     let (mut raw_changed, mut held_changed, mut listens) = (0, 0, 0);
     let changed = |a: &str, b: &str| {
@@ -50,16 +51,15 @@ fn watch(e: &asr::Engine, pcm: &[f32]) {
     for c in pcm.chunks(asr::RATE / 50) {
         for s in sp.push(c) {
             match s {
-                asr::Spoken::Partial { samples, .. } => {
+                asr::Spoken::Partial { start, samples, .. } => {
                     listens += 1;
-                    let t = e.decode(&samples).text;
+                    let t = follow.hear(e, start, &samples).text;
                     raw_changed += changed(&raw, &t);
                     let h = steady.hear(&t);
                     held_changed += changed(&held, &h);
                     println!("    {t:<70} | {h}");
                     (raw, held) = (t, h);
                 }
-                asr::Spoken::Quick { .. } => {}
                 asr::Spoken::Final { start, samples } => {
                     let heard = e.decode(&samples);
                     let from = start as f32 / asr::RATE as f32;

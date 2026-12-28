@@ -1,7 +1,8 @@
 //! A live recording: microphone → file, voice detector → speech model, plus the last half minute of screen frames
 //! so a picture can be taken from the moment "this button" was said, not from when it was understood.
 
-use crate::asr::{Engine, Resampler, Spoken, Splitter, Steady, RATE};
+use crate::command;
+use crate::asr::{Engine, Follower, Resampler, Spoken, Splitter, Steady, RATE};
 use crate::{clean, screen};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
@@ -28,6 +29,10 @@ pub enum Event {
     Asked(Picture),
     /// "Draw a box" was said.
     Draw,
+    /// "Stop the recording."
+    End,
+    /// "Start a new note."
+    Next,
     /// The microphone failed or fell silent.
     Trouble(String),
 }
@@ -172,9 +177,20 @@ impl Recorder {
         {
             let (on, frames, auto, spans) = (on.clone(), frames.clone(), opt.auto_shots, spans.clone());
             threads.push(std::thread::spawn(move || {
+                // Saving a picture takes a moment, and the next words shouldn't wait for it.
+                let (tx, rx) = channel::<Event>();
+                let saver = {
+                    let on = on.clone();
+                    std::thread::spawn(move || rx.iter().for_each(|e| on(e)))
+                };
                 if let Some(e) = engine {
-                    understand(&e, job_rx, offset, auto, &frames, &spans, &*on);
+                    understand(&e, job_rx, offset, auto, &frames, &spans, &|e| match e {
+                        Event::Asked(_) | Event::Pointed(_) => drop(tx.send(e)),
+                        e => on(e),
+                    });
                 }
+                drop(tx);
+                let _ = saver.join();
             }));
         }
         ready_rx.recv().unwrap_or(Err("The recorder stopped unexpectedly.".into()))?;
@@ -330,6 +346,7 @@ fn understand(engine: &Engine, jobs: Receiver<Spoken>, offset: u64, auto: bool, 
     let ms = |n: usize| (n * 1000 / RATE) as u64;
     let mut queue: VecDeque<Spoken> = VecDeque::new();
     let mut steady = Steady::default();
+    let mut follower = Follower::default();
     // When the screenshots already taken were asked for.
     let mut taken: Vec<u64> = vec![];
     let mut drawn: Vec<u64> = vec![];
@@ -347,26 +364,31 @@ fn understand(engine: &Engine, jobs: Receiver<Spoken>, offset: u64, auto: bool, 
         }
         let (start, samples, kind) = match queue.pop_front().unwrap() {
             // A newer version of this sentence is already waiting.
-            Spoken::Quick { .. } if !queue.is_empty() => continue,
-            Spoken::Partial { .. } if queue.iter().any(|s| !matches!(s, Spoken::Quick { .. })) => continue,
-            Spoken::Quick { start, samples, whole } => (start, samples, Heard::Quick { whole }),
-            Spoken::Partial { start, samples } => (start, samples, Heard::Partial),
+            Spoken::Partial { .. } if !queue.is_empty() => continue,
+            Spoken::Partial { start, samples, breath } => (start, samples, Heard::Partial { breath }),
             Spoken::Final { start, samples } => (start, samples, Heard::Final),
         };
-        let heard = engine.decode(&samples);
+        let mut heard = if matches!(kind, Heard::Final) { engine.decode(&samples) } else { follower.hear(engine, start, &samples) };
+        // Said on its own and followed by quiet: the moment to ask whether it was meant for the app.
+        let mut fixed = false;
+        if matches!(kind, Heard::Final | Heard::Partial { breath: true }) {
+            let mut words = heard.words.clone();
+            let short = samples.len() < RATE * 9 / 2;
+            fixed = command::settle(&mut words, || if short { engine.hinted(&samples, command::HINTS) } else { String::new() });
+            if fixed {
+                heard = crate::asr::Heard { text: words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), words };
+            }
+        }
+        // Where a misheard command starts is less certain.
+        let near = if fixed { 2500 } else { 900 };
         let at = offset + ms(start);
         let when = |t: f32| at + (t * 1000.0) as u64;
         let words: Vec<(String, f32)> = heard.words.iter().map(|w| (w.text.clone(), w.at)).collect();
         // "Take a screenshot" is obeyed while the sentence is still going.
         let asked = clean::asked(&words);
         for c in &asked {
-            // In the middle of a sentence, "take a screenshot" needs the words before it to be understood:
-            // "when you take a screenshot" is no command.
-            if matches!(kind, Heard::Quick { whole: false }) && c.first < 3 {
-                continue;
-            }
             let said = when(c.at);
-            if taken.iter().any(|t| t.abs_diff(said) < 900) {
+            if taken.iter().any(|t| t.abs_diff(said) < near) {
                 continue;
             }
             // The screen as it was when the word "screenshot" ended, however long it took to understand it.
@@ -377,27 +399,31 @@ fn understand(engine: &Engine, jobs: Receiver<Spoken>, offset: u64, auto: bool, 
             last = Some((t, print, pointer));
             on(Event::Asked(Picture { at: t, image, pointer }));
         }
-        for (first, t) in clean::drawing(&words) {
-            if matches!(kind, Heard::Quick { whole: false }) && first < 3 {
-                continue;
-            }
+        for t in clean::drawing(&words) {
             let said = when(t);
-            if !drawn.iter().any(|t| t.abs_diff(said) < 900) {
+            if !drawn.iter().any(|t| t.abs_diff(said) < near) {
                 drawn.push(said);
                 on(Event::Draw);
             }
         }
         match kind {
-            Heard::Quick { .. } => continue,
-            Heard::Partial => {
-                on(Event::Partial(steady.hear(&heard.text)));
+            Heard::Partial { .. } => {
+                on(Event::Partial(if fixed { heard.text } else { steady.hear(&heard.text) }));
                 continue;
             }
             Heard::Final => {}
         }
         steady = Default::default();
         spans.lock().unwrap().push((ms(start), ms(start + samples.len())));
+        let said = heard.text.clone();
         on(Event::Final { at, end: at + ms(samples.len()), text: heard.text });
+        // Only when nothing comes after it.
+        let order = clean::sentences(&said).last().and_then(|s| command::order(&s.split_whitespace().collect::<Vec<_>>()));
+        match order {
+            Some(command::Kind::End) => on(Event::End),
+            Some(command::Kind::Next) => on(Event::Next),
+            _ => {}
+        }
         if !auto {
             continue;
         }
@@ -423,8 +449,7 @@ fn understand(engine: &Engine, jobs: Receiver<Spoken>, offset: u64, auto: bool, 
 }
 
 enum Heard {
-    Quick { whole: bool },
-    Partial,
+    Partial { breath: bool },
     Final,
 }
 

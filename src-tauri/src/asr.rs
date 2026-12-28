@@ -29,6 +29,8 @@ pub fn is_installed(dir: &Path) -> bool {
 
 pub struct Engine {
     rec: OfflineRecognizer,
+    /// It can be told what to expect.
+    hints: bool,
     vad: PathBuf,
     /// Whisper listens to half a minute at a time whatever its length, so it can't follow along word by word.
     pub slow: bool,
@@ -56,8 +58,19 @@ impl Engine {
         let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         c.model_config.num_threads = (cores / 2).clamp(2, 6) as i32;
         c.decoding_method = Some("greedy_search".into());
+        // Weighing a few readings of each sound hears short words better than picking the first, and lets it be given hints.
+        let pieces = (m.id == "english").then(|| pieces(&dir.join(m.home))).flatten();
+        let hints = pieces.is_some();
+        if hints {
+            c.model_config.modeling_unit = Some("bpe".into());
+            c.model_config.bpe_vocab = pieces;
+            c.decoding_method = Some("modified_beam_search".into());
+            c.max_active_paths = 4;
+            // Stronger, and it hears commands that nobody said.
+            c.hotwords_score = 1.5;
+        }
         let rec = OfflineRecognizer::create(&c).ok_or("The speech model could not be loaded. Download it again in Settings.")?;
-        Ok(Self { rec, vad: base.join("silero_vad.onnx"), slow: m.whisper })
+        Ok(Self { rec, hints, vad: base.join("silero_vad.onnx"), slow: m.whisper })
     }
 
     pub fn vad(&self) -> Result<VoiceActivityDetector, String> {
@@ -79,12 +92,25 @@ impl Engine {
 
     /// Transcribes 16 kHz mono audio.
     pub fn decode(&self, samples: &[f32]) -> Heard {
+        self.listen(samples, None)
+    }
+
+    /// Listens again, leaning towards these phrases (separated by "/"). It can hear them where there is nothing,
+    /// so this is only a second opinion.
+    pub fn hinted(&self, samples: &[f32], phrases: &str) -> String {
+        if self.hints { self.listen(samples, Some(phrases)).text } else { String::new() }
+    }
+
+    fn listen(&self, samples: &[f32], phrases: Option<&str>) -> Heard {
         // Quiet laptop microphones are a common cause of bad transcripts, so bring speech up to a normal level.
         let peak = samples.iter().fold(0f32, |m, s| m.max(s.abs()));
         let gain = if peak > 0.001 { (0.8 / peak).clamp(1.0, 20.0) } else { 1.0 };
         let mut pcm: Vec<f32> = samples.iter().map(|s| s * gain).collect();
         pcm.resize(pcm.len() + RATE / 4, 0.0);
-        let s = self.rec.create_stream();
+        let s = match phrases {
+            Some(p) => self.rec.create_stream_with_hotwords(p),
+            None => self.rec.create_stream(),
+        };
         if self.slow {
             // The usual limits fit English. Hindi and others need several times the tokens, and were cut off mid-sentence.
             s.set_option("max_tokens_per_second", "40");
@@ -117,6 +143,26 @@ impl Engine {
     }
 }
 
+/// The word pieces with their weights, which hints need. It is the model's own list in another form.
+fn pieces(home: &Path) -> Option<String> {
+    let file = home.join("bpe.vocab");
+    if !file.is_file() {
+        let list = std::fs::read_to_string(home.join("tokens.txt")).ok()?;
+        let mut out = String::new();
+        for l in list.lines() {
+            let (piece, n) = l.rsplit_once(' ')?;
+            let n: i32 = n.parse().ok()?;
+            if piece != "<blk>" {
+                out.push_str(&format!("{piece}\t{:.1}\n", if n == 0 { 0.0 } else { (1 - n) as f32 }));
+            }
+        }
+        let tmp = home.join("bpe.tmp");
+        std::fs::write(&tmp, out).ok()?;
+        std::fs::rename(&tmp, &file).ok()?;
+    }
+    Some(file.to_string_lossy().into_owned())
+}
+
 /// Whisper doesn't say when each word was spoken. Longer words take longer, which comes close.
 fn spread(text: &str, seconds: f32) -> Vec<Word> {
     // Quiet that was kept before and after the words.
@@ -134,9 +180,8 @@ fn spread(text: &str, seconds: f32) -> Vec<Word> {
 
 pub enum Spoken {
     /// The utterance so far; it can still change.
-    Partial { start: usize, samples: Vec<f32> },
-    /// Only the newest seconds, to notice a command without going through the whole sentence again.
-    Quick { start: usize, samples: Vec<f32>, whole: bool },
+    /// `breath`: the speaker just went quiet, so it may be all there is.
+    Partial { start: usize, samples: Vec<f32>, breath: bool },
     /// A finished utterance and the sample it starts at.
     Final { start: usize, samples: Vec<f32> },
 }
@@ -151,7 +196,7 @@ pub struct Splitter {
     start: Option<usize>,
     last_voice: usize,
     last_partial: usize,
-    last_look: usize,
+    breathed: bool,
 }
 
 impl Splitter {
@@ -161,15 +206,12 @@ impl Splitter {
     const PAUSE: usize = RATE * 7 / 10;
     const LONG: usize = RATE * 14;
     const MAX: usize = RATE * 28;
-    const PARTIAL_EVERY: usize = RATE * 4 / 10;
+    const PARTIAL_EVERY: usize = RATE * 2 / 10;
     /// The first quiet moment is worth a look too: the last word has just been completed.
     const BREATH: usize = RATE * 2 / 10;
 
-    const LOOK_EVERY: usize = RATE * 2 / 10;
-    const LOOK_BACK: usize = RATE * 3;
-
     pub fn new(vad: VoiceActivityDetector) -> Self {
-        Self { vad, buf: vec![], base: 0, fed: 0, start: None, last_voice: 0, last_partial: 0, last_look: 0 }
+        Self { vad, buf: vec![], base: 0, fed: 0, start: None, last_voice: 0, last_partial: 0, breathed: false }
     }
 
     pub fn speaking(&self) -> bool {
@@ -199,14 +241,13 @@ impl Splitter {
                 let len = self.fed - start;
                 if quiet >= Self::PAUSE || (len > Self::LONG && quiet >= RATE / 5) || len >= Self::MAX {
                     out.push(self.cut(start));
-                } else if (voice && self.fed - self.last_partial >= Self::PARTIAL_EVERY) || (quiet >= Self::BREATH && self.last_voice > self.last_partial) {
+                } else if (voice && self.fed - self.last_partial >= Self::PARTIAL_EVERY) || (self.last_voice > self.last_partial && quiet >= RATE / 12) || (quiet >= Self::BREATH && !self.breathed) {
                     self.last_partial = self.fed;
-                    self.last_look = self.fed;
-                    out.push(Spoken::Partial { start, samples: self.buf[start - self.base..self.fed - self.base].to_vec() });
-                } else if (voice && self.fed - self.last_look >= Self::LOOK_EVERY) || (quiet >= RATE / 12 && self.last_voice > self.last_look) {
-                    self.last_look = self.fed;
-                    let from = start.max(self.fed.saturating_sub(Self::LOOK_BACK));
-                    out.push(Spoken::Quick { start: from, samples: self.buf[from - self.base..self.fed - self.base].to_vec(), whole: from == start });
+                    self.breathed = quiet >= Self::BREATH;
+                    out.push(Spoken::Partial { start, samples: self.buf[start - self.base..self.fed - self.base].to_vec(), breath: self.breathed });
+                }
+                if voice {
+                    self.breathed = false;
                 }
             } else {
                 let keep_from = self.fed.saturating_sub(Self::PRE);
@@ -234,6 +275,54 @@ impl Splitter {
         self.fed = self.base + self.buf.len();
         self.last_voice = self.fed;
         Some(self.cut(start))
+    }
+}
+
+/// Follows a sentence while it is being said. Words that are a few seconds old are settled and not listened to again,
+/// so keeping up with a long sentence is as quick as with a short one.
+#[derive(Default)]
+pub struct Follower {
+    start: Option<usize>,
+    /// Where the part that is still open begins, in samples from the start of the sentence.
+    from: usize,
+    settled: Vec<Word>,
+}
+
+impl Follower {
+    const ENOUGH: f32 = 4.5;
+    /// The newest words can still change.
+    const FRESH: f32 = 2.2;
+
+    pub fn hear(&mut self, engine: &Engine, start: usize, samples: &[f32]) -> Heard {
+        if self.start != Some(start) || self.from >= samples.len() {
+            *self = Self { start: Some(start), ..Default::default() };
+        }
+        let mut new = engine.decode(&samples[self.from..]).words;
+        let shift = self.from as f32 / RATE as f32;
+        for w in &mut new {
+            w.at += shift;
+            w.end += shift;
+        }
+        // Each listen starts with a capital, but this one may start in the middle of a sentence.
+        if let (Some(last), Some(w)) = (self.settled.last(), new.first_mut()) {
+            if !last.text.ends_with(['.', '?', '!']) && w.text.chars().skip(1).any(char::is_lowercase) && !w.text.starts_with("I'") {
+                w.text = w.text[..1].to_lowercase() + &w.text[1..];
+            }
+        }
+        let mut words = self.settled.clone();
+        words.extend(new.iter().cloned());
+        let len = samples.len() as f32 / RATE as f32;
+        if len - shift > Self::ENOUGH {
+            // The longest pause between two words is the safest place to cut.
+            let gap = |i: usize| new[i].at - new[i - 1].end;
+            let best = (1..new.len()).filter(|&i| new[i].at > shift + 1.0 && new[i].at < len - Self::FRESH).max_by(|&a, &b| gap(a).total_cmp(&gap(b)));
+            if let Some(i) = best.filter(|&i| gap(i) > 0.12 || len - shift > Self::ENOUGH * 1.5) {
+                let cut = new[i].at - (gap(i) / 2.0).clamp(0.02, 0.3);
+                self.from = (cut * RATE as f32) as usize;
+                self.settled.extend(new.drain(..i));
+            }
+        }
+        Heard { text: words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "), words }
     }
 }
 

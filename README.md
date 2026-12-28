@@ -88,6 +88,18 @@ Open the note in Claude Code, copy it for Cursor or Codex, or export one HTML fi
 | <kbd>Alt</kbd> <kbd>Shift</kbd> <kbd>D</kbd> | Draw boxes on the screen. Hold <kbd>Shift</kbd> for a free line, <kbd>Esc</kbd> to stop |
 | <kbd>Ctrl</kbd> <kbd>K</kbd> | Search your notes |
 
+Or say it while you talk. It doesn't have to be word for word:
+
+| Say | What happens |
+| --- | --- |
+| "Take a screenshot" | Adds the screen as a picture |
+| "Draw a box" | Lets you mark something with the mouse |
+| "Scratch that" | Takes back your last sentence |
+| "Delete the last word" | Takes back one word |
+| "Delete the last screenshot" | Takes back a picture |
+| "Start a new note" | Saves this one and goes on |
+| "Stop the recording" | Saves and finishes |
+
 ## Languages
 
 English is built in. Add more under Settings, Models, once each:
@@ -138,6 +150,7 @@ npm run tauri build
 | --- | --- |
 | `src-tauri/src/asr.rs` | Speech engine: voice detection, splitting, transcription |
 | `src-tauri/src/models.rs` | The speech models and how they are downloaded |
+| `src-tauri/src/command.rs` | Understanding what is said to the app, even misheard |
 | `src-tauri/src/clean.rs` | Clean-up, vocabulary, spotting "this button" |
 | `src-tauri/src/record.rs` | Microphone and the short screen memory |
 | `src-tauri/src/store.rs` | Notes, projects, settings |

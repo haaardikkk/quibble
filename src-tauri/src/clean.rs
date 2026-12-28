@@ -1,16 +1,18 @@
 //! Tidies spoken text without any AI service: fillers, stutters, "scrap that", and the user's own vocabulary.
 //! It only removes what is safe to remove; anything ambiguous stays for the reader (or agent) to judge.
 
+use crate::command::{self, Kind};
 use crate::store::Block;
 
 const FILLERS: [&str; 9] = ["um", "umm", "uh", "uhh", "uhm", "erm", "hmm", "mm", "mhm"];
 const MAY_REPEAT: [&str; 9] = ["that", "had", "very", "really", "no", "yes", "so", "bye", "way"];
-const TAKE_BACK: [&[&str]; 14] = [
+const TAKE_BACK: [&[&str]; 15] = [
+    &["undo", "that"],
     &["scratch", "that"], &["scratched", "that"], &["scrap", "that"], &["strike", "that"], &["forget", "that"], &["cancel", "that"], &["never", "mind", "that"], &["nevermind", "that"], &["ignore", "that"],
     &["forget", "what", "i", "said"], &["delete", "that", "last", "sentence"], &["delete", "the", "last", "sentence"], &["delete", "that", "last", "part"], &["delete", "that", "last", "bit"],
 ];
 /// Words that lead into a command without being part of the sentence.
-const LEADS: [&str; 21] = ["actually", "wait", "no", "oh", "okay", "ok", "um", "uh", "sorry", "so", "and", "hmm", "now", "please", "also", "then", "alright", "yeah", "hey", "just", "well"];
+pub const LEADS: [&str; 21] = ["actually", "wait", "no", "oh", "okay", "ok", "um", "uh", "sorry", "so", "and", "hmm", "now", "please", "also", "then", "alright", "yeah", "hey", "just", "well"];
 /// "I want to scratch that" and "the scratch that" are talk about the app, not commands.
 const NOT_BEFORE: [&str; 27] = ["don't", "dont", "not", "never", "to", "should", "could", "can", "can't", "we", "i", "you", "they", "would", "might", "must", "will", "didn't", "the", "a", "this", "when", "if", "users", "it", "cannot", "won't"];
 /// How a new sentence starts, for when the model leaves out the full stop after the command.
@@ -19,10 +21,10 @@ const STARTERS: [&str; 41] = [
     "um", "uh", "there", "what", "maybe", "take", "leave", "set", "try", "all", "in",
 ];
 
-fn bare(w: &str) -> String {
+pub fn bare(w: &str) -> String {
     w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase()
 }
-fn tail(w: &str) -> &str {
+pub fn tail(w: &str) -> &str {
     &w[w.trim_end_matches(|c: char| !c.is_alphanumeric()).len()..]
 }
 
@@ -208,6 +210,14 @@ pub fn clean_blocks(blocks: &mut [Block], vocab: &[String], on: bool) {
                     }
                     None => takes_back += 1,
                 },
+                Piece::DropWord => match kept.iter_mut().rev().flatten().next() {
+                    Some(t) => drop_word(t),
+                    None => drop_word_before(blocks, i),
+                },
+                Piece::DropPicture => {
+                    strike_last_picture(blocks, i);
+                }
+                Piece::Order => {}
             }
         }
         let left = kept.into_iter().flatten().collect::<Vec<_>>().join(" ");
@@ -241,6 +251,34 @@ fn take_back(blocks: &mut [Block], i: usize) {
     }
 }
 
+fn drop_word(t: &mut String) {
+    let cut = t.trim_end().rfind(char::is_whitespace).unwrap_or(0);
+    t.truncate(cut);
+    let end = t.trim_end_matches(',').len();
+    t.truncate(end);
+}
+fn drop_word_before(blocks: &mut [Block], i: usize) {
+    for b in blocks[..i].iter_mut().rev() {
+        if let Block::Speech { text, edited: false, struck: struck @ false, .. } = b {
+            drop_word(text);
+            *struck = text.is_empty();
+            return;
+        }
+    }
+}
+/// "Delete the last screenshot": the newest automatic one taken before this was said.
+fn strike_last_picture(blocks: &mut [Block], i: usize) {
+    let Block::Speech { at: from, .. } = blocks[i] else { return };
+    for b in blocks.iter_mut().rev() {
+        if let Block::Shot { at, auto: true, struck: struck @ false, .. } = b {
+            if *at <= from {
+                *struck = true;
+                return;
+            }
+        }
+    }
+}
+
 /// Takes back the latest automatic picture that belongs to a spoken block.
 fn strike_picture(blocks: &mut [Block], i: usize) -> bool {
     let Block::Speech { at: from, end, .. } = blocks[i] else { return false };
@@ -262,6 +300,10 @@ enum Piece {
     TakeBack,
     /// "Take a screenshot over here."
     Shoot,
+    DropWord,
+    DropPicture,
+    /// Meant for the app only: "Stop the recording."
+    Order,
 }
 
 /// Reads spoken text as sentences and commands.
@@ -271,6 +313,14 @@ fn pieces(text: &str) -> Vec<Piece> {
     let tidy = |t: &str| if foreign { t.trim().to_string() } else { tidy(t) };
     for s in sentences(&tidy(text)) {
         let mut words: Vec<&str> = s.split_whitespace().collect();
+        if let Some(k) = command::order(&words) {
+            out.push(match k {
+                Kind::DropWord => Piece::DropWord,
+                Kind::DropPicture => Piece::DropPicture,
+                _ => Piece::Order,
+            });
+            continue;
+        }
         // Everything in the sentence before "scratch that" goes.
         while let Some((at, len)) = find_take_back(&words) {
             if words[..at].iter().all(|w| LEADS.contains(&bare(w).as_str())) {
@@ -304,13 +354,18 @@ fn pieces(text: &str) -> Vec<Piece> {
     out
 }
 
+/// Whether the words hold a command in its proper wording.
+pub fn has_command(words: &[&str]) -> bool {
+    find_shoot_words(words).is_some() || find_draw_words(words).is_some() || find_take_back(words).is_some()
+}
+
 /// How many times something was taken back, so the bar can say so the moment it happens.
 pub fn count_take_backs(text: &str) -> usize {
     sentences(&tidy(text))
         .iter()
         .map(|s| {
             let mut words: Vec<&str> = s.split_whitespace().collect();
-            let mut n = 0;
+            let mut n = matches!(command::order(&words), Some(Kind::DropWord | Kind::DropPicture)) as usize;
             while let Some((at, len)) = find_take_back(&words) {
                 words.drain(..at + len);
                 n += 1;
@@ -332,9 +387,9 @@ fn find_take_back<W: AsRef<str>>(words: &[W]) -> Option<(usize, usize)> {
 
 /// "take a screenshot", "grab another screenshot", "screenshot this": (first word, words).
 fn find_shoot_words<W: AsRef<str>>(words: &[W]) -> Option<(usize, usize)> {
-    const TAKE: [&str; 6] = ["take", "grab", "capture", "get", "snap", "make"];
+    const TAKE: [&str; 9] = ["take", "grab", "capture", "get", "snap", "make", "click", "create", "do"];
     const BETWEEN: [&str; 8] = ["a", "an", "another", "the", "one", "more", "me", "quick"];
-    const THING: [&str; 5] = ["screenshot", "screenshots", "screengrab", "snapshot", "screen-shot"];
+    const THING: [&str; 6] = ["screenshot", "screenshots", "screengrab", "snapshot", "screen-shot", "screenshort"];
     let b: Vec<String> = words.iter().map(|w| bare(w.as_ref())).collect();
     let get = |i: usize| b.get(i).map(String::as_str).unwrap_or("");
     let thing = |i: usize| if THING.contains(&get(i)) { 1 } else if get(i) == "screen" && get(i + 1) == "shot" { 2 } else { 0 };
@@ -346,7 +401,9 @@ fn find_shoot_words<W: AsRef<str>>(words: &[W]) -> Option<(usize, usize)> {
                 j += 1;
             }
         }
-        let n = thing(j);
+        // "Take a picture of this", but not "make a picture".
+        let photo = j > i && matches!(get(i), "take" | "click" | "grab") && matches!(get(j), "picture" | "photo") && (j + 1 == b.len() || matches!(get(j + 1), "of" | "here" | "over" | "now"));
+        let n = if photo { 1 } else { thing(j) };
         // On its own, "screenshot" is only a command as "screenshot this".
         if n == 0 || (j == i && !matches!(get(j + n), "this" | "here" | "that")) {
             return None;
@@ -378,7 +435,7 @@ fn find_draw_words<W: AsRef<str>>(words: &[W]) -> Option<(usize, usize)> {
             return None;
         }
         let asked = i >= 2 && matches!((get(i - 2), get(i - 1)), ("can" | "could" | "would" | "want", "you") | ("you" | "want" | "wanna", "to") | ("let", "me"));
-        let free = i == 0 || asked || !tail(words[i - 1].as_ref()).is_empty() || LEADS.contains(&get(i - 1)) || matches!(get(i - 1), "let's" | "lets" | "again" | "gonna");
+        let free = i == 0 || asked || !tail(words[i - 1].as_ref()).is_empty() || LEADS.contains(&get(i - 1)) || matches!(get(i - 1), "let's" | "lets" | "again" | "gonna" | "like");
         // Talk about the feature, not a command.
         let named = tail(words[j].as_ref()).is_empty() && matches!(get(j + 1), "button" | "feature" | "tool" | "option" | "icon" | "shortcut" | "function" | "command" | "is" | "was" | "should" | "doesn't" | "does" | "works");
         (free && !named).then_some((i, j + 1 - i))
@@ -398,12 +455,12 @@ fn find_draw(words: &[&str]) -> Option<(usize, usize)> {
     let lead = |w: &&str| LEADS.contains(&bare(w).as_str()) || matches!(bare(w).as_str(), "can" | "could" | "would" | "you" | "let" | "me" | "let's" | "lets" | "again" | "i" | "want" | "to");
     Some((if words[..at].iter().all(lead) { 0 } else { at }, after))
 }
-/// Every box asked for out loud: its first word and that word's seconds.
-pub fn drawing(words: &[(String, f32)]) -> Vec<(usize, f32)> {
+/// Seconds of every box asked for out loud.
+pub fn drawing(words: &[(String, f32)]) -> Vec<f32> {
     let w: Vec<&str> = words.iter().map(|w| w.0.as_str()).collect();
     let (mut from, mut out) = (0, vec![]);
     while let Some((i, n)) = find_draw_words(&w[from..]) {
-        out.push((from + i, words[from + i].1));
+        out.push(words[from + i].1);
         from += i + n;
     }
     out
@@ -437,8 +494,7 @@ fn find_shoot(words: &[&str]) -> Option<(usize, usize)> {
 
 /// A screenshot asked for out loud.
 pub struct Asked {
-    /// Its first and last word.
-    pub first: usize,
+    /// Its last word.
     pub last: usize,
     /// Seconds of the first word, and of "here" or "this" if it was said.
     pub at: f32,
@@ -450,7 +506,7 @@ pub fn asked(words: &[(String, f32)]) -> Vec<Asked> {
     while let Some((i, n)) = find_shoot_words(&w[from..]) {
         let end = from + i + n;
         let spot = words.iter().skip(end).take(4).find(|(t, _)| matches!(bare(t).as_str(), "here" | "this" | "there" | "that"));
-        out.push(Asked { first: from + i, last: end - 1, at: words[from + i].1, spot: spot.map(|s| s.1) });
+        out.push(Asked { last: end - 1, at: words[from + i].1, spot: spot.map(|s| s.1) });
         from = end;
     }
     out
@@ -509,10 +565,11 @@ mod tests {
     #[test]
     fn a_box_on_command() {
         let w = |t: &str| t.split(' ').enumerate().map(|(i, w)| (w.to_string(), i as f32)).collect::<Vec<_>>();
-        let of = |t: &str| drawing(&w(t)).iter().map(|d| d.0).collect::<Vec<_>>();
+        let of = |t: &str| drawing(&w(t)).iter().map(|d| *d as usize).collect::<Vec<_>>();
         assert_eq!(of("Draw a box."), [0]);
         assert_eq!(of("Again, now draw a box over here."), [2]);
         assert_eq!(of("Can you draw another box?"), [2]);
+        assert_eq!(of("Like draw a box."), [1]);
         assert_eq!(of("The menu is too wide. Draw a rectangle here."), [5]);
         assert!(of("When the command draw a box is said").is_empty());
         assert!(of("Users should draw a box").is_empty());
@@ -573,6 +630,16 @@ mod tests {
         assert!(asked(&w("When you take a screenshot the app")).is_empty());
         assert_eq!(pointing(&w("Move this button, scratch that, keep this label.")), [6.0]);
         assert_eq!(pointing(&w("Move this button. Actually, scratch that.")), Vec::<f32>::new());
+    }
+
+    #[test]
+    fn orders_to_the_app() {
+        assert_eq!(texts(vec![say("Make the button green. Delete the last word.")]), ["Make the button"]);
+        assert_eq!(texts(vec![say("Make the button green."), say("Delete the last word."), say("Blue.")]), ["Make the button", "", "Blue."]);
+        assert_eq!(texts(vec![say("The menu is off. Stop the recording.")]), ["The menu is off."]);
+        assert_eq!(texts(vec![say("Can you take a picture of this?")]), [""]);
+        assert_eq!(texts(vec![say("Users take a picture of their cat.")]), ["Users take a picture of their cat."]);
+        assert_eq!(texts(vec![say("Make it blue. Undo that.")]), [""]);
     }
 
     #[test]

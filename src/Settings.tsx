@@ -88,6 +88,8 @@ const TONGUES = "af sq am ar hy as az ba eu be bn bs br bg ca zh hr cs da nl en 
 const tongue = new Intl.DisplayNames(["en"], { type: "language" });
 const LANGUAGES = TONGUES.map((c) => [c, tongue.of(c === "jw" ? "jv" : c) ?? c]).sort((a, b) => a[1].localeCompare(b[1]));
 
+const SPOKEN = [["Take a screenshot", "Add the screen as a picture"], ["Draw a box", "Mark something with the mouse"], ["Scratch that", "Take back the last sentence"], ["Delete the last word", "Take back one word"], ["Delete the last screenshot", "Take back a picture"], ["Start a new note", "Save this one and go on"], ["Stop the recording", "Save and finish"]];
+
 function ModelsTab({ st, run, set }: { st: State; run: Run; set: (v: Partial<State["settings"]>) => void }) {
   const s = st.settings, ready = (id: string) => !!st.models.find((m) => m.id === id)?.ready, on = ready(s.speechModel) ? s.speechModel : "english";
   return <>
@@ -146,6 +148,9 @@ export function SettingsDialog({ st, run, toast, onClose }: { st: State; run: Ru
             <Shortcut title="Take a screenshot" value={s.shotShortcut} taken={st.shortcutTrouble.includes(s.shotShortcut)} onChange={(shotShortcut) => shotShortcut === s.talkShortcut ? toast("error", "That's already the talk shortcut.") : set({ shotShortcut })} />
             <Shortcut title="Draw a box on the screen" value={s.penShortcut} taken={st.shortcutTrouble.includes(s.penShortcut)} onChange={(penShortcut) => [s.talkShortcut, s.shotShortcut].includes(penShortcut) ? toast("error", "That shortcut is already used here.") : set({ penShortcut })} />
             <p className="dim">They work in every app while Quibble is running, even with this window closed. Quit from the icon by the clock.</p>
+            <h3 className="spoken-title">Or say it while you talk</h3>
+            <dl className="spoken">{SPOKEN.map(([say, does]) => <div key={say}><dt>"{say}"</dt><dd>{does}</dd></div>)}</dl>
+            <p className="dim">Close is good enough: "make a box" or "grab a screenshot" work too. Pause for a moment after it.</p>
           </>}
           {tab === "Your notes" && <>
             <div className="setting"><span><b>Where they live</b><small className="path">{st.root}</small></span><button className="quiet" onClick={() => run("open_data_folder")}>Open folder</button></div>

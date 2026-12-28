@@ -3,6 +3,7 @@
 
 mod asr;
 mod clean;
+mod command;
 mod models;
 mod record;
 mod screen;
@@ -312,6 +313,9 @@ fn on_event(h: &AppHandle, note: &str, offset: u64, quiet_sent: &AtomicBool, e: 
                 }
             });
         }
+        // Said out loud, these do what the buttons on the bar do. What was typed there goes along.
+        Event::End => drop(h.emit_to("bar", "save-now", ())),
+        Event::Next => drop(h.emit_to("bar", "next-now", ())),
         Event::Trouble(t) => {
             if let Some(l) = a.live.lock().unwrap().as_mut() {
                 l.trouble = Some(t);
@@ -349,10 +353,15 @@ fn add_picture(h: &AppHandle, note: &str, mut img: image::RgbaImage, at: Option<
         }
     };
     let live_at = a.live.lock().unwrap().as_ref().filter(|l| l.note == note).and_then(|l| l.recorder.as_ref().map(|r| r.at()));
-    let n = a.store.lock().unwrap().edit(note, |n| {
+    let mut s = a.store.lock().unwrap();
+    let (vocab, on) = (s.settings.vocabulary.clone(), s.settings.clean_up);
+    let n = s.edit(note, |n| {
         let at = at.or(live_at).unwrap_or(n.duration);
         n.insert(Block::Shot { id, at, file, original, width: img.width(), height: img.height(), caption: String::new(), auto: pointer.is_some(), struck: false });
+        // It may have been taken back while it was being saved.
+        clean::clean_blocks(&mut n.blocks, &vocab, on);
     });
+    drop(s);
     sent(h, n);
     Ok(())
 }

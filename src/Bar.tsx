@@ -69,6 +69,7 @@ export function Bar() {
   });
   const finish = (keep: boolean) => invoke("finish", { keep, typed: typedNow.current });
   useEvent("save-now", () => finish(true));
+  useEvent("next-now", () => invoke("next_note", { typed: typedNow.current }));
 
   if (!st) return null;
   const note = st.notes.find((n) => n.id === live?.note);
