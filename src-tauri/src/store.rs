@@ -303,7 +303,12 @@ impl Store {
     pub fn open(root: PathBuf) -> Self {
         let mut notes: Vec<Note> = fs::read_dir(root.join("notes")).into_iter().flatten().flatten().filter_map(|e| read(&e.path().join("note.json"))).collect();
         notes.sort_by(|a, b| b.created.cmp(&a.created));
-        Self { settings: read(&root.join("settings.json")).unwrap_or_default(), projects: read(&root.join("projects.json")).unwrap_or_default(), notes, root }
+        let mut settings: Settings = read(&root.join("settings.json")).unwrap_or_default();
+        // There was a cat once.
+        if settings.orb_shape == "cat" {
+            settings.orb_shape = Settings::default().orb_shape;
+        }
+        Self { settings, projects: read(&root.join("projects.json")).unwrap_or_default(), notes, root }
     }
     pub fn dir(&self, note: &str) -> PathBuf {
         self.root.join("notes").join(note)
@@ -470,6 +475,16 @@ mod tests {
         n.blocks.remove(0);
         n.touch();
         assert_eq!(n.title, "Same on mobile");
+    }
+
+    #[test]
+    fn the_cat_becomes_a_sphere() {
+        let root = std::env::temp_dir().join(format!("quibble-test-{}", new_id()));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("settings.json"), r#"{"orbGlow":false,"orbShape":"cat","talkShortcut":"Alt+T"}"#).unwrap();
+        let s = Store::open(root.clone()).settings;
+        assert_eq!((s.orb_glow, s.orb_shape.as_str(), s.talk_shortcut.as_str()), (false, "sphere", "Alt+T"));
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

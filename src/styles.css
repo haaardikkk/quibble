@@ -167,7 +167,7 @@ figure.struck { opacity: .5; }
 .inks { display: flex; gap: 9px; } .inks > * { width: 26px; height: 26px; border-radius: 50%; box-shadow: 0 0 0 1px #0004; } .inks [aria-pressed="true"], .inks .on { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
 .try ~ .quiet { margin-top: 14px; }
 .try-ball { width: 144px; height: 144px; border-radius: 50%; color-scheme: dark; background: var(--grain), linear-gradient(#41464b, #2c3034); } .try .try-ball .orb { width: 100%; height: 100%; color: #eef1f3; }
-.shapes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 12px 0 6px; } .shapes button { display: grid; justify-items: center; padding: 6px 0 8px; border-radius: 12px; font-size: 14px; font-weight: 600; background: var(--hover); } .shapes .orb { width: 68px; height: 68px; } .shapes button:hover { background: color-mix(in srgb, var(--ink) 13%, transparent); } .shapes [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pen); }
+.shapes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 12px 0 6px; } .shapes button { display: grid; justify-items: center; padding: 6px 0 8px; border-radius: 12px; font-size: 14px; font-weight: 600; background: var(--hover); } .shapes .orb { width: 68px; height: 68px; } .shapes button:hover { background: color-mix(in srgb, var(--ink) 13%, transparent); } .shapes [aria-pressed="true"] { box-shadow: 0 0 0 2px var(--pen); }
 .inks label { position: relative; overflow: hidden; } .inks input { position: absolute; inset: -8px; width: 50px; height: 50px; opacity: 0; } .mine label { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--ink); }
 @media (prefers-reduced-motion: reduce) { .bar, .bar-side { transition-duration: .01s !important; transition-delay: 0s !important; } }
 

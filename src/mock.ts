@@ -27,7 +27,7 @@ const projects: Project[] = [
   { id: "p2", name: "Pricing page", color: "violet", pinned: false, folder: null, created: ago(800) },
 ];
 const st: State = {
-  settings, projects, root: "C:\\Users\\you\\AppData\\Roaming\\Quibble", model: !location.search.includes("nomodel"), models: [{ id: "english", mb: 482, ready: true }, { id: "europe", mb: 488, ready: false }, { id: "world", mb: 564, ready: location.search.includes("hindi") }], downloading: null, shortcutTrouble: [], oldNotes: 3, version: "0.6.0", update: location.search.includes("update") ? { version: "0.7.0", notes: "", page: "" } : null, updating: false, updatesOn: true, installed: true,
+  settings, projects, root: "C:\\Users\\you\\AppData\\Roaming\\Quibble", model: !location.search.includes("nomodel"), models: [{ id: "english", mb: 482, ready: true }, { id: "europe", mb: 488, ready: false }, { id: "world", mb: 564, ready: location.search.includes("hindi") }], downloading: null, shortcutTrouble: [], oldNotes: 3, version: "0.6.1", update: location.search.includes("update") ? { version: "0.7.0", notes: "", page: "" } : null, updating: false, updatesOn: true, installed: true,
   notes: location.search.includes("empty") ? [] : [
     note("The book a guide button is basically invisible", 0.2, "p1", 41000, [
       say(0, "Okay so, um, I'm on the trail page on staging and, uh, this button, the book a guide one, it's basically invisible.", "Okay so, I'm on the trail page on staging and, this button, the book a guide one, it's basically invisible."),

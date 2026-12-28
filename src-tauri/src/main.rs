@@ -1171,6 +1171,7 @@ fn windows_setup(app: &tauri::App) -> tauri::Result<()> {
         .visible(false)
         .focused(false)
         .build()?;
+    app.webview_windows().values().for_each(mend);
     for w in [bar, region] {
         screen::hide_from_capture(windows::Win32::Foundation::HWND(w.hwnd()?.0 as _));
     }
@@ -1208,31 +1209,108 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Quibble's windows are drawn by Windows' own web view (WebView2), which can crash like any program. Then it would show
+/// Microsoft's error page; instead a window loads again, and if all of it is gone, Quibble starts anew.
+fn mend(w: &WebviewWindow) {
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, ProcessFailedEventHandler};
+    let h = w.app_handle().clone();
+    let recent = Mutex::new(Vec::<std::time::Instant>::new());
+    let _ = w.with_webview(move |v| unsafe {
+        let Ok(view) = v.controller().CoreWebView2() else { return };
+        if let Ok(s) = view.Settings() {
+            let _ = s.SetIsBuiltInErrorPageEnabled(false);
+        }
+        let failed = ProcessFailedEventHandler::create(Box::new(move |view, e| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(e) = e {
+                e.ProcessFailedKind(&mut kind)?;
+            }
+            match kind {
+                COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => revive(&h),
+                COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED | COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => {
+                    let mut r = recent.lock().unwrap();
+                    r.retain(|t| t.elapsed().as_secs() < 60);
+                    r.push(std::time::Instant::now());
+                    // Loading again doesn't help if it keeps happening.
+                    match view {
+                        Some(v) if r.len() < 4 => v.Reload()?,
+                        _ => revive(&h),
+                    }
+                }
+                // The rest (graphics, sound, network) Windows starts again by itself.
+                _ => {}
+            }
+            Ok(())
+        }));
+        let _ = view.add_ProcessFailed(&failed, &mut 0);
+    });
+}
+
+/// Saves what is being said, starts Quibble again and goes on in the same note.
+fn revive(h: &AppHandle) {
+    static ONCE: AtomicBool = AtomicBool::new(false);
+    if ONCE.swap(true, Relaxed) {
+        return;
+    }
+    let h = h.clone();
+    std::thread::spawn(move || {
+        let a = h.state::<App>();
+        let note = a.live.lock().unwrap().as_ref().map(|l| l.note.clone());
+        if !win(&h, "main").is_some_and(|w| w.is_visible().unwrap_or(false)) {
+            let _ = std::fs::write(a.store.lock().unwrap().root.join(QUIETLY), "");
+        }
+        end(&h, true, String::new());
+        // A crash long after the last one counts as the first.
+        let tries = if STARTED.get().is_some_and(|t| t.elapsed().as_secs() > 60) { 0 } else { tries() };
+        if tries < 6 && again(tries + 1, note) {
+            std::process::exit(0);
+        }
+        give_up("The web view keeps closing.");
+    });
+}
+static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+fn again(tries: u64, note: Option<String>) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    std::process::Command::new(exe).arg(format!("{RETRY}{tries}")).args(note.map(|n| format!("{GO_ON}{n}"))).spawn().is_ok()
+}
+
 /// The web view can stay busy for a moment after Quibble was last closed, and then no window can
 /// open. A fresh start shortly after works, so try that a few times before giving up.
 fn start_again(why: &str) -> ! {
     let tries = tries();
-    if tries < 6 && why.contains("800700AA") {
-        if let Ok(exe) = std::env::current_exe() {
-            if std::process::Command::new(exe).arg(format!("{RETRY}{}", tries + 1)).spawn().is_ok() {
-                std::process::exit(0);
-            }
-        }
+    if tries < 6 && why.contains("800700AA") && again(tries + 1, option(GO_ON)) {
+        std::process::exit(0);
     }
-    let text = windows::core::HSTRING::from(format!("Quibble could not open its window. Restart your PC, or install Microsoft's WebView2 Runtime, then try again.\n\n{why}"));
-    unsafe {
-        windows::Win32::UI::WindowsAndMessaging::MessageBoxW(None, &text, windows::core::w!("Quibble"), windows::Win32::UI::WindowsAndMessaging::MB_ICONERROR);
+    give_up(why)
+}
+
+fn give_up(why: &str) -> ! {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    let text = windows::core::HSTRING::from(format!("Quibble can't draw its window.\n\nIt uses WebView2, a free part of Windows that is missing or damaged on this PC. Your notes are safe.\n\nOpen Microsoft's download page now? Install it, then start Quibble again.\n\n({why})"));
+    if unsafe { MessageBoxW(None, &text, windows::core::w!("Quibble"), MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND) } == IDYES {
+        let _ = std::process::Command::new("explorer").arg("https://developer.microsoft.com/microsoft-edge/webview2/consumer/").spawn();
     }
     std::process::exit(1);
 }
 
 const RETRY: &str = "--retry=";
+/// The note that was being recorded when the web view went away.
+const GO_ON: &str = "--go-on=";
+fn option(name: &str) -> Option<String> {
+    std::env::args().find_map(|a| a.strip_prefix(name).map(String::from))
+}
 fn tries() -> u64 {
-    std::env::args().find_map(|a| a.strip_prefix(RETRY)?.parse().ok()).unwrap_or(0)
+    option(RETRY).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
 fn main() {
     std::thread::sleep(std::time::Duration::from_millis(500 * tries()));
+    let _ = STARTED.set(std::time::Instant::now());
+    // Asked before anything else, because Tauri has only a bare error for this.
+    if tauri::webview_version().is_err() {
+        give_up("WebView2 was not found.");
+    }
     let store = Store::open(store::default_root());
     let models = models::dir(&store.root);
     let mut app = tauri::Builder::default();
@@ -1274,6 +1352,13 @@ fn main() {
             }
             tray(app)?;
             bind_shortcuts(app.handle());
+            if let Some(n) = option(GO_ON) {
+                step(app.handle(), move |h| {
+                    if let Err(e) = begin(h, Some(n), false) {
+                        toast(h, "error", e);
+                    }
+                });
+            }
             // Load the speech model now so the first capture starts at once.
             let h = app.handle().clone();
             std::thread::spawn(move || {

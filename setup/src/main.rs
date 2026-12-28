@@ -175,8 +175,13 @@ fn main() {
             };
         })
         .with_url("quibble://localhost/")
-        .build(&window)
-        .expect("page");
+        .build(&window);
+    // The web view is there but broken: the plain installer inside does the job.
+    let Ok(view) = view else {
+        drop(window);
+        let _ = run("");
+        return;
+    };
     window.set_visible(true);
     window.set_focus();
 

@@ -1,8 +1,8 @@
-// The shape of dots, shared by the app, the installer and the website: a sphere, a cube, a football, a cat or a dog.
-// It never turns and never moves by itself: silence is a still shape. The cat and the dog only move their ears. For the rest, deep sounds push its top and bottom outwards,
+// The shape of dots, shared by the app, the installer and the website: a sphere, a cube, a football or a dog.
+// It never turns and never moves by itself: silence is a still shape. The dog only moves its ears. For the rest, deep sounds push its top and bottom outwards,
 // the rest of a voice runs over it as a wave, with real dips and crests, and hisses roughen the surface.
 
-globalThis.quibbleShapes = [["sphere", "Sphere"], ["cube", "Cube"], ["football", "Football"], ["cat", "Cat"], ["dog", "Dog"]];
+globalThis.quibbleShapes = [["sphere", "Sphere"], ["cube", "Cube"], ["football", "Football"], ["dog", "Dog"]];
 
 /** The dots of a shape, about n of them, as seen from the front. y points down, z towards the viewer. */
 const quibbleBuild = (() => {
@@ -74,14 +74,8 @@ const quibbleBuild = (() => {
       }
       return { dots, solid: (p) => hypot(...p) - 1 };
     },
-    // No faces. Each is one piece: the ears grow out of the head, and bend from where they grow. `ear` says which one a dot
+    // No face. It is one piece: the ears grow out of the head, and bend from where they grow. `ear` says which one a dot
     // belongs to, `bend` how far it goes along, from 0 at the root to 1.
-    cat(n, eye) {
-      const head = egg([0, 0.24, 0], [0.86, 0.7, 0.72]);
-      const ears = [-1, 1].map((s) => { const out = horn([s * 0.45, -0.2, -0.02], [s * 0.68, -0.96, 0], 0.36, 0.095, 0.62), dent = horn([s * 0.47, -0.3, 0.3], [s * 0.65, -0.8, 0.17], 0.2, 0.03, 0.8); return (p) => -melt(-out(p), dent(p), 0.1); });
-      const f = (p) => melt(head(p), min(ears[0](p), ears[1](p)), 0.26);
-      return { dots: cover(f, round(n * 0.95), eye).map((d) => ({ ...d, ear: d.p[0] < 0 ? -1 : 1, bend: step(-0.3, -0.75, d.p[1]) })), solid: f, hinges: { [-1]: [-0.48, -0.36, 0], 1: [0.48, -0.36, 0] } };
-    },
     dog(n, eye) {
       const skull = egg([0, -0.16, 0], [0.66, 0.8, 0.66]), snout = egg([0, 0.47, 0.46], [0.43, 0.38, 0.46]), head = (p) => melt(skull(p), snout(p), 0.1);
       const ears = [-1, 1].map((s) => horn([s * 0.6, -0.56, 0.08], [s * 0.84, 0.36, 0.14], 0.13, 0.25, 0.8)), both = (p) => min(ears[0](p), ears[1](p));
@@ -90,7 +84,7 @@ const quibbleBuild = (() => {
     },
   };
   // How each is turned: down, and to the side.
-  const VIEW = { sphere: [0.38, 0], cube: [-0.56, 0.62], football: [0.36, 0.24], cat: [-0.04, 0.2], dog: [0.08, 0.2] };
+  const VIEW = { sphere: [0.38, 0], cube: [-0.56, 0.62], football: [0.36, 0.24], dog: [0.08, 0.2] };
   // Where the light comes from, and how tight the waves are: something soft wobbles in one big wave.
   const LAMP = { cube: [-0.34, -0.84, 0.42], football: [-0.24, -0.34, 0.91] }, RIPPLE = { cube: 3.4, football: 4.5 };
   const kept = new Map();
@@ -174,7 +168,7 @@ globalThis.quibbleOrb = function (canvas, look = {}) {
   const BANDS = 16, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const want = new Float32Array(BANDS);
   let low = 0, mid = 0, high = 0, phase = 0, pulse = 0, quiet = false, before = 0, raf = 0, points = [], made = "", dead = false;
-  const ears = [{ a: 0, v: 0 }, { a: 0, v: 0 }]; let heard = 0, rested = 0, side = 0;
+  const ears = [{ a: 0, v: 0 }, { a: 0, v: 0 }]; let heard = 0, rested = 0;
   let from = null, begun = 0, takes = 1, inks = look.color ? quibbleInk(look.color) : null;
 
   const loud = (from, to) => { let m = 0, s = 0; for (let b = from; b < to; b++) { m = Math.max(m, want[b]); s += want[b]; } const v = m * 0.6 + (s / (to - from)) * 0.4; return Math.max(0, (v - 0.1) / 0.9); };
@@ -182,20 +176,14 @@ globalThis.quibbleOrb = function (canvas, look = {}) {
   /** Every dot travels from where it was to its new place. */
   const travel = (old, ms) => { if (still || !old.length) return; from = old; takes = ms; begun = 0; };
 
-  /** Springs. The dog's ears swing out and drop with every word, the cat's flick one at a time. */
-  function moveEars(shape, now, dt, much) {
-    const level = Math.max(low, mid, high), dog = shape === "dog";
-    const starts = level > heard + 0.05 && now - rested > (dog ? 190 : 240);
+  /** Springs. The dog's ears swing out and drop with every word. */
+  function moveEars(now, dt, much) {
+    const level = Math.max(low, mid, high), step = dt / 4000;
+    if (level > heard + 0.05 && now - rested > 190) { rested = now; ears.forEach((e) => (e.v += (3.2 + level * 3.2) * much)); }
     heard += (level - heard) * (1 - Math.exp(-dt / 130));
-    if (starts) {
-      rested = now;
-      if (dog) ears.forEach((e) => (e.v += (3.2 + level * 3.2) * much));
-      else { side = Math.random() < 0.75 ? 1 - side : side; ears[side].v -= (4.5 + level * 4) * much; if (Math.random() < 0.3) ears[1 - side].v -= 3 * much; }
-    }
-    const [pull, drag] = dog ? [95, 7] : [420, 17], aim = dog ? level * 0.22 * much : 0, step = dt / 4000;
     for (const e of ears) {
-      for (let i = 0; i < 4; i++) { e.v += ((aim - e.a) * pull - e.v * drag) * step; e.a += e.v * step; }
-      e.a = Math.max(-0.4, Math.min(dog ? 0.42 : 0.5, e.a));
+      for (let i = 0; i < 4; i++) { e.v += ((level * 0.22 * much - e.a) * 95 - e.v * 7) * step; e.a += e.v * step; }
+      e.a = Math.max(-0.4, Math.min(0.42, e.a));
       if (!level && Math.abs(e.a) < 0.002 && Math.abs(e.v) < 0.02) e.a = e.v = 0;
     }
   }
@@ -218,7 +206,7 @@ globalThis.quibbleOrb = function (canvas, look = {}) {
     const all = Math.min(1, low + mid + high), much = (look.move ?? 100) / 100;
     phase += dt * 0.009 * all;
     const pet = !!points[0]?.fixed;
-    if (pet) moveEars(shape, t, dt, much); else ears.forEach((e) => (e.a = e.v = 0));
+    if (pet) moveEars(t, dt, much); else ears.forEach((e) => (e.a = e.v = 0));
     g.setTransform(px, 0, 0, px, 0, 0);
     g.clearRect(0, 0, w, h);
     if (!inks) g.fillStyle = getComputedStyle(canvas).color;
