@@ -49,6 +49,10 @@ fn settings() -> Value {
 /// Changes only how the shape looks; everything else in the file stays.
 fn keep_look(look: &Value) -> std::io::Result<()> {
     let (file, mut all) = (settings_file(), settings());
+    // Quibble itself saves what it can from a damaged file; writing over it here would lose the rest.
+    if std::fs::metadata(&file).is_ok_and(|m| m.len() > 0) && all == json!({}) && std::fs::read(&file)?.trim_ascii() != b"{}" {
+        return Err(std::io::Error::other("the settings could not be read"));
+    }
     for k in LOOK {
         if !look[k].is_null() {
             all[k] = look[k].clone();

@@ -1,6 +1,6 @@
 [package]
 name = "quibble"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 description = "Point at what's off, say it out loud, hand your coding agent the plan. Offline."
 license = "MIT"
@@ -40,7 +40,7 @@ webview2-com = "0.39"
 windows = { version = "0.61", features = [
   "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm",
   "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_UI_Shell",
-  "Win32_Storage_FileSystem",
+  "Win32_Storage_FileSystem", "Win32_Globalization",
 ] }
 
 [profile.dev]

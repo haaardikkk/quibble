@@ -1571,7 +1571,7 @@ dependencies = [
 
 [[package]]
 name = "quibble-setup"
-version = "0.6.1"
+version = "0.6.2"
 dependencies = [
  "serde_json",
  "tao",

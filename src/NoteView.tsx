@@ -4,7 +4,7 @@ import type { Run, Say } from "./App";
 import { clock, fileUrl, invoke, type Block, type Live, type Note, type Project, type Shot, type State } from "./api";
 import { Annotator } from "./Annotator";
 import { Orb } from "./Orb";
-import { Editable, Menu } from "./ui";
+import { Confirm, Editable, Menu } from "./ui";
 import "../site/words.js";
 
 declare const quibbleWords: (root: HTMLElement, to: "marked" | "clean") => Promise<void>;
@@ -28,6 +28,7 @@ export function NoteView({ jump, st, note, live, run, toast, onBack, onDelete, o
   const [draw, setDraw] = useState<Shot | null>(null);
   const [writing, setWriting] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [sure, setSure] = useState(false);
   const [copied, setCopied] = useState(false);
   const [at, setAt] = useState<number | null>(null);
   const player = useRef<{ seek: (ms: number) => void }>(null);
@@ -78,7 +79,7 @@ export function NoteView({ jump, st, note, live, run, toast, onBack, onDelete, o
         <Menu label="More" icon={<MoreHorizontal />}>
           <button onClick={exportHtml}><FileDown />Export as a web page</button>
           {project && <button onClick={() => onProject(project)}><FolderOpen />{project.folder ? "Change code folder" : "Set code folder"}</button>}
-          {note.audio.length > 0 && !recording && <button onClick={again}><RotateCcw />Transcribe again</button>}
+          {note.audio.length > 0 && !recording && <button disabled={busy} onClick={() => (note.blocks.some((b) => b.kind === "speech" && b.edited) ? setSure(true) : again())}><RotateCcw />Transcribe again</button>}
           <button onClick={onDelete} disabled={recording}><Trash2 />Delete note</button>
         </Menu>
       </header>
@@ -132,7 +133,8 @@ export function NoteView({ jump, st, note, live, run, toast, onBack, onDelete, o
           <button className="quiet" onClick={() => setWriting(true)}><MessageSquarePlus />Add text</button>
         </footer>
       </article>
-      {draw && <Annotator src={fileUrl(st.root, note.id, draw.file)} shot={draw} onClose={() => setDraw(null)} onSave={async (png) => { await run("mark_shot", { note: note.id, block: draw.id, png }); setDraw(null); }} />}
+      {draw && <Annotator src={fileUrl(st.root, note.id, draw.file)} shot={draw} onClose={() => setDraw(null)} onSave={async (png) => { if ((await run("mark_shot", { note: note.id, block: draw.id, png })) !== undefined) setDraw(null); }} />}
+      {sure && <Confirm title="Transcribe again?" body="You changed some of these words by hand. Those changes are replaced by what is heard in the recording." action="Transcribe again" onYes={again} onClose={() => setSure(false)} />}
     </div>
   );
 }

@@ -75,7 +75,12 @@ pub fn check() -> Result<Option<Found>, String> {
 pub fn download(f: &Found, progress: &dyn Fn(&str, u64, u64)) -> Result<PathBuf, String> {
     let dir = std::env::temp_dir().join("Quibble update");
     std::fs::create_dir_all(&dir).map_err(|e| format!("Could not save the update: {e}"))?;
-    let to = dir.join(format!("Quibble-Setup-{}.exe", f.version));
+    let name = format!("Quibble-Setup-{}", f.version);
+    // Installers of versions that are long in place.
+    for old in std::fs::read_dir(&dir).into_iter().flatten().flatten().filter(|e| !e.file_name().to_string_lossy().starts_with(&name)) {
+        let _ = std::fs::remove_file(old.path());
+    }
+    let to = dir.join(name + ".exe");
     crate::models::fetch(&f.file, &f.sha, &to, progress)?;
     Ok(to)
 }

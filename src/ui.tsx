@@ -4,7 +4,8 @@ import { keys } from "./api";
 
 export const Keys = ({ of }: { of: string }) => <span className="keys">{keys(of).map((k) => <kbd key={k}>{k}</kbd>)}</span>;
 
-export function Dialog({ title, onClose, children, className = "" }: { title: string; onClose: () => void; children: ReactNode; className?: string }) {
+/** `keep`: there is unsaved work in it, so a stray click beside it doesn't close it. */
+export function Dialog({ title, onClose, children, className = "", keep }: { title: string; onClose: () => void; children: ReactNode; className?: string; keep?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
@@ -13,7 +14,7 @@ export function Dialog({ title, onClose, children, className = "" }: { title: st
     (d.querySelector<HTMLElement>("input:not([type]), footer .primary") ?? d).focus();
   }, []);
   return (
-    <dialog ref={ref} tabIndex={-1} className={className} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onPointerDown={(e) => e.target === ref.current && onClose()}>
+    <dialog ref={ref} tabIndex={-1} className={className} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onPointerDown={(e) => e.target === ref.current && !keep && onClose()}>
       <div className="dialog-in">
         <header><h2>{title}</h2><button className="ghost icon" aria-label="Close" onClick={onClose}><X /></button></header>
         {children}

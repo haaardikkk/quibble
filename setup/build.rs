@@ -2,6 +2,8 @@
 use std::{env, fs, path::Path};
 
 fn main() {
+    // An installer is started from the Downloads folder; a stray DLL lying there must not be loaded with it.
+    println!("cargo:rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
     let out = env::var("OUT_DIR").unwrap();
     let read = |p: &str| {
         println!("cargo:rerun-if-changed={p}");

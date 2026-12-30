@@ -95,20 +95,27 @@ pub fn prompt(plan: &Path) -> String {
     format!("Read the plan at '{}' and carry it out. The pictures it names are image files in the same folder; open each one when its task comes up.", plan.display())
 }
 
+/// Claude Code on the PATH. By its full path, because cmd would prefer a "claude.bat" lying in the project's folder.
+fn find_claude() -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let own = std::env::var_os("USERPROFILE").map(|h| PathBuf::from(h).join(".local/bin"));
+    std::env::split_paths(&path).chain(own).filter(|d| d.is_absolute()).flat_map(|d| ["claude.exe", "claude.cmd", "claude.bat"].map(|n| d.join(n))).find(|p| p.is_file())
+}
+
 /// Opens a terminal in the project's folder with Claude Code already reading the plan.
 pub fn open_claude(plan: &Path, folder: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
-    let found = std::process::Command::new("where").arg("claude").creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success());
-    if !found {
+    let Some(claude) = find_claude() else {
         return Err("Claude Code isn't installed. The prompt is on your clipboard, so you can paste it into any agent.".into());
-    }
+    };
+    let claude = claude.display().to_string();
     // cmd would act on these; a plan path containing one is unusual enough to hand over by clipboard instead.
     let prompt = prompt(plan);
-    if prompt.contains(['"', '%', '^', '&', '|', '<', '>', '!']) {
+    if (prompt.clone() + &claude).contains(['"', '%', '^', '&', '|', '<', '>', '!']) {
         return Err("The notes folder has a special character in its path. The prompt is on your clipboard; paste it into Claude Code.".into());
     }
     std::process::Command::new("cmd")
-        .raw_arg(format!("/k claude \"{prompt}\""))
+        .raw_arg(format!("/k \"\"{claude}\" \"{prompt}\"\""))
         .current_dir(folder)
         .creation_flags(0x0000_0010)
         .spawn()

@@ -36,9 +36,13 @@ export function App() {
   const toast = useCallback((kind: string, text: string) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, kind, text }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "error" ? 8000 : 3500);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === "done" || kind === "info" ? Math.max(3500, text.length * 70) : 9000);
   }, []);
   useEvent<{ kind: string; text: string }>("toast", (t) => toast(t.kind, t.text));
+  // Things that happened before this window was there.
+  const news = useCallback(() => { invoke<string[]>("news").then((l) => l.forEach((t) => toast("note", t))); }, [toast]);
+  useEffect(news, [news]);
+  useEvent("news", news);
   /** Runs a command and shows what went wrong, if anything did. */
   const run = useCallback(<T,>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args).catch((e) => { toast("error", String(e)); return undefined; }), [toast]);
 

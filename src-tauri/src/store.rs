@@ -3,7 +3,19 @@
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+
+/// Takes a lock even if whoever held it before crashed: one failed step must not take the rest of the app with it.
+pub trait Hold<T> {
+    fn hold(&self) -> MutexGuard<'_, T>;
+}
+impl<T> Hold<T> for Mutex<T> {
+    fn hold(&self) -> MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
 
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()[..16].to_string()
@@ -212,6 +224,24 @@ impl Note {
         self.blocks.insert(i, b);
     }
 
+    /// Adds the recordings among `files` that the note doesn't know about. Returns whether there were any.
+    fn adopt(&mut self, dir: &Path, files: &[PathBuf]) -> bool {
+        let mut any = false;
+        for p in files {
+            let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if !name.starts_with("voice-") || !name.ends_with(".wav") || self.audio.iter().any(|a| a.file == name) {
+                continue;
+            }
+            let len = wav_ms(&dir.join(&name));
+            if len >= 1000 {
+                self.audio.push(AudioPart { file: name, start: self.duration, len });
+                self.duration += len;
+                any = true;
+            }
+        }
+        any
+    }
+
     pub fn touch(&mut self) {
         self.updated = now();
         if self.auto_title {
@@ -277,19 +307,107 @@ pub struct Store {
     pub settings: Settings,
     pub projects: Vec<Project>,
     pub notes: Vec<Note>,
+    /// Files that were damaged when they were opened, in words for the user.
+    pub mended: Vec<String>,
 }
 
 fn read<T: serde::de::DeserializeOwned>(p: &Path) -> Option<T> {
     serde_json::from_slice(&fs::read(p).ok()?).ok()
 }
-/// Writes beside the file and swaps it in, so a crash never leaves half a note.
+/// A virus scanner or a backup may hold a file for a moment.
+fn patiently<T>(f: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    for _ in 0..8 {
+        match f() {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound && e.kind() != std::io::ErrorKind::StorageFull => std::thread::sleep(std::time::Duration::from_millis(40)),
+            r => return r,
+        }
+    }
+    f()
+}
+/// Told when something could not be saved.
+pub static UNSAVED: OnceLock<Box<dyn Fn(String) + Send + Sync>> = OnceLock::new();
+/// Writes beside the file and swaps it in, so neither a crash nor a power cut leaves half a note.
 fn write<T: Serialize>(p: &Path, v: &T) {
     let _ = fs::create_dir_all(p.parent().unwrap());
     let tmp = p.with_extension("tmp");
-    let done = serde_json::to_vec_pretty(v).map_err(std::io::Error::other).and_then(|b| fs::write(&tmp, b)).and_then(|_| fs::rename(&tmp, p));
-    if let Err(e) = done {
-        eprintln!("could not save {}: {e}", p.display());
+    let done = serde_json::to_vec_pretty(v).map_err(std::io::Error::other).and_then(|b| {
+        patiently(|| {
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(&b)?;
+            f.sync_all()?;
+            drop(f);
+            fs::rename(&tmp, p)
+        })
+    });
+    if let (Err(e), Some(tell)) = (done, UNSAVED.get()) {
+        tell(e.to_string());
     }
+}
+
+/// Reads one of our files. What `whole` can't read is kept aside under another name, and `parts` saves what it can.
+/// The flag says whether that was needed.
+fn open_or_mend<T: serde::de::DeserializeOwned>(p: &Path, parts: impl FnOnce(serde_json::Value) -> Option<T>) -> (Option<T>, bool) {
+    let Ok(bytes) = patiently(|| fs::read(p)) else { return (None, false) };
+    if let Ok(v) = serde_json::from_slice(&bytes) {
+        return (Some(v), false);
+    }
+    let name = format!("{}.damaged-{}.json", p.file_stem().unwrap_or_default().to_string_lossy(), chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let _ = fs::write(p.with_file_name(name), &bytes);
+    (parts(serde_json::from_slice(&bytes).unwrap_or_default()), true)
+}
+/// Every setting that still makes sense; one bad value doesn't cost the others.
+fn settings_from(v: serde_json::Value) -> Option<Settings> {
+    let mut good = serde_json::to_value(Settings::default()).ok()?;
+    for (k, v) in v.as_object()?.clone() {
+        let before = good[&k].clone();
+        good[&k] = v;
+        if serde_json::from_value::<Settings>(good.clone()).is_err() {
+            good[&k] = before;
+        }
+    }
+    serde_json::from_value(good).ok()
+}
+fn list_from<T: serde::de::DeserializeOwned>(v: &serde_json::Value) -> Vec<T> {
+    v.as_array().into_iter().flatten().filter_map(|x| serde_json::from_value(x.clone()).ok()).collect()
+}
+/// A note from what is left of its file, or only from the pictures and recordings beside it.
+fn note_from(dir: &Path, mut v: serde_json::Value) -> Option<Note> {
+    let id = dir.file_name()?.to_str()?.to_string();
+    if v.is_object() {
+        v["blocks"] = serde_json::to_value(list_from::<Block>(&v["blocks"])).ok()?;
+        v["audio"] = serde_json::to_value(list_from::<AudioPart>(&v["audio"])).ok()?;
+        if let Ok(n) = serde_json::from_value(v) {
+            return Some(n);
+        }
+    }
+    let when = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut files: Vec<PathBuf> = fs::read_dir(dir).ok()?.flatten().map(|f| f.path()).collect();
+    files.sort_by_key(|p| when(p));
+    let mut n = Note::new(None);
+    n.id = id;
+    n.title = "Rescued note".into();
+    n.auto_title = false;
+    if let Some(t) = files.first().and_then(|p| when(p)) {
+        n.created = chrono::DateTime::<Utc>::from(t).to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    }
+    for p in &files {
+        let name = p.file_name()?.to_string_lossy().into_owned();
+        let picture = name.starts_with("shot-") && [".png", ".jpg"].iter().any(|e| name.ends_with(e)) && !name.contains("-original");
+        if let (true, Ok((width, height))) = (picture, image::image_dimensions(p)) {
+            n.blocks.push(Block::Shot { id: new_id(), at: 0, file: name, original: None, width, height, caption: String::new(), auto: false, struck: false });
+        }
+    }
+    n.adopt(dir, &files);
+    (!n.blocks.is_empty() || !n.audio.is_empty()).then_some(n)
+}
+/// How long a recording is.
+fn wav_ms(p: &Path) -> u64 {
+    hound::WavReader::open(p).map(|r| r.duration() as u64 * 1000 / r.spec().sample_rate.max(1) as u64).unwrap_or(0)
+}
+/// Only the last part of a path that came from a file, so it can't point somewhere else.
+fn plain(name: &str) -> Option<String> {
+    let n = Path::new(name).file_name()?.to_str()?;
+    (n == name && !n.contains(':')).then(|| n.to_string())
 }
 
 pub fn default_root() -> PathBuf {
@@ -301,14 +419,57 @@ pub fn default_root() -> PathBuf {
 
 impl Store {
     pub fn open(root: PathBuf) -> Self {
-        let mut notes: Vec<Note> = fs::read_dir(root.join("notes")).into_iter().flatten().flatten().filter_map(|e| read(&e.path().join("note.json"))).collect();
+        let (mut notes, mut bad) = (vec![], vec![]);
+        for e in fs::read_dir(root.join("notes")).into_iter().flatten().flatten() {
+            let (n, mended): (Option<Note>, bool) = open_or_mend(&e.path().join("note.json"), |v| note_from(&e.path(), v));
+            if let (Some(n), true) = (&n, mended) {
+                bad.push(n.id.clone());
+            }
+            notes.extend(n);
+        }
         notes.sort_by(|a, b| b.created.cmp(&a.created));
-        let mut settings: Settings = read(&root.join("settings.json")).unwrap_or_default();
+        let (settings, bad_settings) = open_or_mend(&root.join("settings.json"), settings_from);
+        let (projects, bad_projects) = open_or_mend(&root.join("projects.json"), |v| Some(list_from::<Project>(&v)));
+        let mut settings: Settings = settings.unwrap_or_default();
         // There was a cat once.
         if settings.orb_shape == "cat" {
             settings.orb_shape = Settings::default().orb_shape;
         }
-        Self { settings, projects: read(&root.join("projects.json")).unwrap_or_default(), notes, root }
+        let mut s = Self { settings, projects: projects.unwrap_or_default(), notes, root, mended: vec![] };
+        // Write the good version back, or the next start would find the same damage again.
+        if bad_settings {
+            s.save_settings();
+            s.mended.push("The settings file was damaged. Quibble kept what it could read.".into());
+        }
+        if bad_projects {
+            s.save_projects();
+            s.mended.push("The list of projects was damaged. Quibble kept what it could read.".into());
+        }
+        if !bad.is_empty() {
+            bad.iter().for_each(|id| s.save(id));
+            s.mended.push(if bad.len() == 1 { "A note's file was damaged. Quibble kept what it could read.".into() } else { format!("The files of {} notes were damaged. Quibble kept what it could read.", bad.len()) });
+        }
+        s
+    }
+    /// Recordings that were cut off by a crash or a power cut go back into their notes. Only while nothing is being recorded.
+    pub fn rescue(&mut self) -> usize {
+        let mut found = vec![];
+        for n in &mut self.notes {
+            let dir = self.root.join("notes").join(&n.id);
+            let mut files: Vec<PathBuf> = fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.path()).collect();
+            files.sort_by_key(|p| fs::metadata(p).and_then(|m| m.modified()).ok());
+            if n.adopt(&dir, &files) {
+                found.push(n.id.clone());
+            }
+        }
+        found.iter().for_each(|id| self.save(id));
+        found.len()
+    }
+    /// Plans handed to an agent hold copies of the pictures. Those of deleted notes go after two weeks.
+    pub fn old_plans(&self) -> Vec<PathBuf> {
+        let old = |p: &Path| fs::metadata(p.join("plan.md")).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 14 * 86_400));
+        let theirs = |p: &Path| p.file_name().and_then(|n| n.to_str()?.rsplit_once('-')).is_some_and(|(_, id)| id.len() == 6 && self.notes.iter().any(|n| n.id.starts_with(id)));
+        fs::read_dir(self.root.join("handoff")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| old(p) && !theirs(p)).collect()
     }
     pub fn dir(&self, note: &str) -> PathBuf {
         self.root.join("notes").join(note)
@@ -362,12 +523,34 @@ impl Store {
         }
         parts.sort_by(|a, b| a.created.cmp(&b.created));
         let mut into = parts.remove(0);
-        for p in &parts {
+        let home = self.dir(&into.id);
+        let mut copied: Vec<PathBuf> = vec![];
+        for p in &mut parts {
             let by = into.duration;
-            for f in fs::read_dir(self.dir(&p.id)).map_err(|e| e.to_string())?.flatten() {
-                if f.file_name() != "note.json" {
-                    fs::copy(f.path(), self.dir(&into.id).join(f.file_name())).map_err(|e| format!("Could not merge: {e}"))?;
+            let mut files = vec![];
+            for b in &mut p.blocks {
+                if let Block::Shot { file, original, .. } = b {
+                    files.push(file);
+                    files.extend(original);
                 }
+            }
+            files.extend(p.audio.iter_mut().map(|a| &mut a.file));
+            for f in files {
+                let from = self.root.join("notes").join(&p.id).join(&*f);
+                // Notes from the old app all name their files alike.
+                if home.join(&*f).exists() {
+                    *f = format!("{}-{f}", new_id());
+                }
+                let to = home.join(&*f);
+                // A picture that is already missing shouldn't keep the rest apart.
+                if !from.exists() {
+                    continue;
+                }
+                if let Err(e) = fs::copy(from, &to) {
+                    copied.iter().chain([&to]).for_each(|c| drop(fs::remove_file(c)));
+                    return Err(format!("Could not merge: {e}"));
+                }
+                copied.push(to);
             }
             into.blocks.extend(p.blocks.iter().cloned().map(|mut b| {
                 b.shift(by);
@@ -393,7 +576,7 @@ impl Store {
         for e in fs::read_dir(old.join("sessions")).into_iter().flatten().flatten() {
             let Some(v) = read::<serde_json::Value>(&e.path().join("session.json")) else { continue };
             let s = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or("").to_string();
-            let id: String = s(&v, "id").replace('-', "").chars().take(16).collect();
+            let id: String = s(&v, "id").chars().filter(char::is_ascii_alphanumeric).take(16).collect();
             if id.is_empty() || self.note(&id).is_some() {
                 continue;
             }
@@ -405,10 +588,10 @@ impl Store {
             n.duration = v["durationMs"].as_u64().unwrap_or(0);
             let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
             let mut start = 0;
-            for f in list("audioFiles").iter().filter_map(|f| f.as_str()) {
-                if fs::copy(e.path().join(f), dir.join(f)).is_ok() {
-                    let len = hound::WavReader::open(dir.join(f)).map(|r| r.duration() as u64 * 1000 / r.spec().sample_rate.max(1) as u64).unwrap_or(0);
-                    n.audio.push(AudioPart { file: f.into(), start, len });
+            for f in list("audioFiles").iter().filter_map(|f| plain(f.as_str()?)) {
+                if fs::copy(e.path().join(&f), dir.join(&f)).is_ok() {
+                    let len = wav_ms(&dir.join(&f));
+                    n.audio.push(AudioPart { file: f, start, len });
                     start += len;
                 }
             }
@@ -420,7 +603,7 @@ impl Store {
                     let t = s(&x, "text");
                     n.blocks.push(Block::Speech { id: new_id(), at, end: x["endMs"].as_u64().unwrap_or(at), raw: t.clone(), text: t, edited: false, struck: false });
                 } else if let Some(x) = find("screenshots", "screenshotId") {
-                    let file = s(&x, "fileName");
+                    let Some(file) = plain(&s(&x, "fileName")) else { continue };
                     if fs::copy(e.path().join("shots").join(&file), dir.join(&file)).is_ok() {
                         at = x["timelineMs"].as_u64().unwrap_or(at);
                         n.blocks.push(Block::Shot { id: new_id(), at, file, original: None, width: x["width"].as_u64().unwrap_or(0) as u32, height: x["height"].as_u64().unwrap_or(0) as u32, caption: s(&x, "caption"), auto: x["auto"].as_bool().unwrap_or(false), struck: false });
@@ -485,6 +668,82 @@ mod tests {
         let s = Store::open(root.clone()).settings;
         assert_eq!((s.orb_glow, s.orb_shape.as_str(), s.talk_shortcut.as_str()), (false, "sphere", "Alt+T"));
         let _ = fs::remove_dir_all(root);
+    }
+
+    fn home() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("quibble-test-{}", new_id()));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
+    fn wav(p: &Path, seconds: u32) {
+        let mut w = hound::WavWriter::create(p, hound::WavSpec { channels: 1, sample_rate: 16_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int }).unwrap();
+        (0..seconds * 16_000).for_each(|_| w.write_sample(9i16).unwrap());
+        w.finalize().unwrap();
+    }
+
+    #[test]
+    fn damage_costs_only_what_is_damaged() {
+        let root = home();
+        fs::write(root.join("settings.json"), r#"{"talkShortcut":"Alt+T","orbDots":"many","welcomed":true}"#).unwrap();
+        fs::write(root.join("projects.json"), r#"[{"id":"a","name":"Shop","created":"x"},{"id":5}]"#).unwrap();
+        // One with a block nobody knows, one that a power cut left empty.
+        for id in ["odd", "empty"] {
+            fs::create_dir_all(root.join("notes").join(id)).unwrap();
+        }
+        fs::write(root.join("notes/odd/note.json"), r#"{"id":"odd","title":"T","created":"2026","updated":"2026","blocks":[{"kind":"text","id":"1","at":0,"text":"kept"},{"kind":"hologram"}]}"#).unwrap();
+        fs::write(root.join("notes/empty/note.json"), "").unwrap();
+        wav(&root.join("notes/empty/voice-1.wav"), 2);
+        let s = Store::open(root.clone());
+        assert_eq!((s.settings.talk_shortcut.as_str(), s.settings.orb_dots, s.settings.welcomed), ("Alt+T", 100, true));
+        assert_eq!(s.projects.len(), 1);
+        assert_eq!(s.note("odd").unwrap().blocks.len(), 1);
+        assert_eq!((s.note("empty").unwrap().audio.len(), s.note("empty").unwrap().duration), (1, 2000));
+        assert_eq!(s.mended.len(), 3);
+        // The damaged files are still there, and the next start has nothing to mend.
+        assert_eq!(fs::read_dir(&root).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().contains(".damaged-")).count(), 2);
+        let again = Store::open(root.clone());
+        assert!(again.mended.is_empty() && again.notes.len() == 2);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_recording_cut_off_by_a_crash_is_kept() {
+        let mut s = Store::open(home());
+        let mut n = Note::new(None);
+        n.duration = 3000;
+        n.audio.push(AudioPart { file: "voice-a.wav".into(), start: 0, len: 3000 });
+        let id = n.id.clone();
+        s.add(n);
+        wav(&s.dir(&id).join("voice-a.wav"), 3);
+        wav(&s.dir(&id).join("voice-b.wav"), 2);
+        assert_eq!((s.rescue(), s.rescue()), (1, 0));
+        let n = Store::open(s.root.clone()).note(&id).unwrap().clone();
+        assert_eq!((n.audio[1].start, n.duration), (3000, 5000));
+        let _ = fs::remove_dir_all(&s.root);
+    }
+
+    #[test]
+    fn merging_files_with_the_same_name() {
+        let mut s = Store::open(home());
+        let ids: Vec<String> = ["one", "two"].iter().map(|text| {
+            let mut n = Note::new(None);
+            n.blocks.push(shot(0));
+            let id = n.id.clone();
+            s.add(n);
+            fs::write(s.dir(&id).join("a.png"), text).unwrap();
+            id
+        }).collect();
+        let kept = s.merge(&ids).unwrap();
+        let mut seen: Vec<String> = s.note(&kept).unwrap().blocks.iter().map(|b| if let Block::Shot { file, .. } = b { fs::read_to_string(s.dir(&kept).join(file)).unwrap() } else { String::new() }).collect();
+        seen.sort();
+        assert_eq!(seen, ["one", "two"]);
+        let _ = fs::remove_dir_all(&s.root);
+    }
+
+    #[test]
+    fn names_from_files_stay_in_their_folder() {
+        assert_eq!(plain("a.wav").as_deref(), Some("a.wav"));
+        assert!(["..\\..\\x.wav", "../x", "C:\\x.wav", "C:x", "..", ""].iter().all(|n| plain(n).is_none()));
     }
 
     #[test]

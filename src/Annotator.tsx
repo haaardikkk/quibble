@@ -100,7 +100,7 @@ export function Annotator({ src, shot, onSave, onClose }: { src: string; shot: S
   };
 
   return (
-    <Dialog title="Mark up" onClose={onClose} className="annotator">
+    <Dialog title="Mark up" onClose={onClose} className="annotator" keep={marks.length > 0}>
       <div className="pens" role="toolbar" aria-label="Tools">
         {TOOLS.map(([t, name, Icon]) => <button key={t} className="ghost icon" aria-pressed={tool === t} aria-label={name} title={name} onClick={() => setTool(t)}><Icon /></button>)}
         <span className="rule" />

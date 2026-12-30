@@ -144,8 +144,8 @@ export function SettingsDialog({ st, run, toast, onClose }: { st: State; run: Ru
           </>}
           {tab === "Models" && <ModelsTab st={st} run={run} set={set} />}
           {tab === "Shortcuts" && <>
-            <Shortcut title="Start talking, and save" value={s.talkShortcut} taken={st.shortcutTrouble.includes(s.talkShortcut)} onChange={(talkShortcut) => talkShortcut === s.shotShortcut ? toast("error", "That's already the screenshot shortcut.") : set({ talkShortcut })} />
-            <Shortcut title="Take a screenshot" value={s.shotShortcut} taken={st.shortcutTrouble.includes(s.shotShortcut)} onChange={(shotShortcut) => shotShortcut === s.talkShortcut ? toast("error", "That's already the talk shortcut.") : set({ shotShortcut })} />
+            <Shortcut title="Start talking, and save" value={s.talkShortcut} taken={st.shortcutTrouble.includes(s.talkShortcut)} onChange={(talkShortcut) => [s.shotShortcut, s.penShortcut].includes(talkShortcut) ? toast("error", "That shortcut is already used here.") : set({ talkShortcut })} />
+            <Shortcut title="Take a screenshot" value={s.shotShortcut} taken={st.shortcutTrouble.includes(s.shotShortcut)} onChange={(shotShortcut) => [s.talkShortcut, s.penShortcut].includes(shotShortcut) ? toast("error", "That shortcut is already used here.") : set({ shotShortcut })} />
             <Shortcut title="Draw a box on the screen" value={s.penShortcut} taken={st.shortcutTrouble.includes(s.penShortcut)} onChange={(penShortcut) => [s.talkShortcut, s.shotShortcut].includes(penShortcut) ? toast("error", "That shortcut is already used here.") : set({ penShortcut })} />
             <p className="dim">They work in every app while Quibble is running, even with this window closed. Quit from the icon by the clock.</p>
             <h3 className="spoken-title">Or say it while you talk</h3>

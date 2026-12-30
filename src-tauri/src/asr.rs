@@ -59,7 +59,7 @@ impl Engine {
         c.model_config.num_threads = (cores / 2).clamp(2, 6) as i32;
         c.decoding_method = Some("greedy_search".into());
         // Weighing a few readings of each sound hears short words better than picking the first, and lets it be given hints.
-        let pieces = (m.id == "english").then(|| pieces(&dir.join(m.home))).flatten();
+        let pieces = (m.id == "english").then(|| pieces(&dir.join(m.home))).flatten().and_then(readable);
         let hints = pieces.is_some();
         if hints {
             c.model_config.modeling_unit = Some("bpe".into());
@@ -161,6 +161,25 @@ fn pieces(home: &Path) -> Option<String> {
         std::fs::rename(&tmp, &file).ok()?;
     }
     Some(file.to_string_lossy().into_owned())
+}
+
+/// The engine opens this one file the old way, which only works for letters Windows' own code page has, and ends the whole
+/// program when it can't. The app's manifest asks for UTF-8; where Windows is too old for that, the file's short name may do.
+fn readable(file: String) -> Option<String> {
+    use windows::{core::HSTRING, Win32::{Globalization::GetACP, Storage::FileSystem::GetShortPathNameW}};
+    if file.is_ascii() || unsafe { GetACP() } == 65001 {
+        return Some(file);
+    }
+    let mut short = [0u16; 1024];
+    let n = unsafe { GetShortPathNameW(&HSTRING::from(&file), Some(&mut short)) } as usize;
+    // Without it commands are recognised a little less often, and nothing else changes.
+    short.get(..n).and_then(|s| String::from_utf16(s).ok()).filter(|s| !s.is_empty() && s.is_ascii())
+}
+
+/// "Button" → "button", whatever letter it starts with.
+fn uncapital(w: &str) -> String {
+    let mut c = w.chars();
+    c.next().map(|f| f.to_lowercase().chain(c).collect()).unwrap_or_default()
 }
 
 /// Whisper doesn't say when each word was spoken. Longer words take longer, which comes close.
@@ -306,7 +325,7 @@ impl Follower {
         // Each listen starts with a capital, but this one may start in the middle of a sentence.
         if let (Some(last), Some(w)) = (self.settled.last(), new.first_mut()) {
             if !last.text.ends_with(['.', '?', '!']) && w.text.chars().skip(1).any(char::is_lowercase) && !w.text.starts_with("I'") {
-                w.text = w.text[..1].to_lowercase() + &w.text[1..];
+                w.text = uncapital(&w.text);
             }
         }
         let mut words = self.settled.clone();
@@ -433,6 +452,11 @@ pub fn transcribe(engine: &Engine, pcm: &[f32]) -> Result<Vec<(u64, u64, Heard)>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn capitals_with_accents() {
+        assert_eq!(["École", "Über", "Привет", "Button", ""].map(uncapital), ["école", "über", "привет", "button", ""]);
+    }
+
     #[test]
     fn live_words_hold_still() {
         let mut s = Steady::default();

@@ -6,7 +6,7 @@
 
 <a href="https://github.com/haaardikkk/quibble/releases/latest/download/Quibble-Setup.exe"><img src=".github/readme/download.png" height="58" alt="Download for Windows"></a> <a href="https://haaardikkk.github.io/quibble/"><img src=".github/readme/website.png" height="58" alt="Website"></a> <a href="https://buymeacoffee.com/haaardikkk"><img src=".github/readme/coffee.png" height="58" alt="Buy me a coffee"></a>
 
-[![Latest version](https://img.shields.io/github/v/release/haaardikkk/quibble?label=version&color=ff6243&labelColor=2b2f33)](https://github.com/haaardikkk/quibble/releases/latest) [![Downloads](https://img.shields.io/github/downloads/haaardikkk/quibble/total?color=ff6243&labelColor=2b2f33)](https://github.com/haaardikkk/quibble/releases) [![Stars](https://img.shields.io/github/stars/haaardikkk/quibble?color=ffc94d&labelColor=2b2f33)](https://github.com/haaardikkk/quibble/stargazers) [![MIT licence](https://img.shields.io/badge/licence-MIT-8a939b?labelColor=2b2f33)](LICENSE)
+[![Latest version](https://img.shields.io/github/v/release/haaardikkk/quibble?label=version&color=ff6243&labelColor=2b2f33)](https://github.com/haaardikkk/quibble/releases/latest) [![Downloads](https://img.shields.io/github/downloads/haaardikkk/quibble/total?color=ff6243&labelColor=2b2f33)](https://github.com/haaardikkk/quibble/releases) [![Stars](https://img.shields.io/github/stars/haaardikkk/quibble?color=ffc94d&labelColor=2b2f33)](https://github.com/haaardikkk/quibble) [![MIT licence](https://img.shields.io/badge/licence-MIT-8a939b?labelColor=2b2f33)](LICENSE)
 
 **A free Windows app that turns "ugh, this button" into a plan your coding agent can follow.**<br>
 Everything you say is written down on your own PC. No account, no API key, no bill.

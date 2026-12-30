@@ -3,12 +3,13 @@
 
 use crate::command;
 use crate::asr::{Engine, Follower, Resampler, Spoken, Splitter, Steady, RATE};
+use crate::store::Hold;
 use crate::{clean, screen};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -33,7 +34,7 @@ pub enum Event {
     End,
     /// "Start a new note."
     Next,
-    /// The microphone failed or fell silent.
+    /// The microphone failed or fell silent. Empty: it works again.
     Trouble(String),
 }
 
@@ -68,7 +69,26 @@ pub struct Recorder {
     ms: Arc<AtomicU64>,
     offset: u64,
     spans: Spans,
+    /// Something that was said may not have been understood.
+    missed: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
+}
+
+/// What is left of a recording when it is over.
+#[derive(Default)]
+pub struct Done {
+    pub len: u64,
+    /// The stretches with speech in them.
+    pub spans: Vec<(u64, u64)>,
+    /// All of it was listened to. If not, the recording is the only place where the words are.
+    pub heard: bool,
+}
+
+/// An open microphone. Sound stops when it is dropped.
+struct Mic {
+    _stream: Option<cpal::Stream>,
+    rx: Receiver<Result<Vec<f32>, String>>,
+    rate: usize,
 }
 
 pub fn microphones() -> Vec<String> {
@@ -144,17 +164,20 @@ impl Recorder {
         let offset = opt.offset;
         let watching = engine.is_some();
         let spans: Spans = Default::default();
+        let missed = Arc::new(AtomicBool::new(engine.is_none()));
 
         {
-            let (stop, muted, ms, speaking, on, engine) = (stop.clone(), muted.clone(), ms.clone(), speaking.clone(), on.clone(), engine.clone());
+            let (stop, muted, ms, speaking, on, engine, missed) = (stop.clone(), muted.clone(), ms.clone(), speaking.clone(), on.clone(), engine.clone(), missed.clone());
             threads.push(std::thread::spawn(move || {
-                let (tx, rx) = channel();
                 // The stream has to live on the thread that made it.
-                let opened = match std::env::var_os("QUIBBLE_FAKE_MIC") {
-                    Some(p) => fake_mic(p.into(), stop.clone(), tx).map(|_| (None, RATE)),
-                    None => open_mic(opt.mic.as_deref(), tx).map(|(s, r)| (Some(s), r)),
+                let open = || {
+                    let (tx, rx) = channel();
+                    match std::env::var_os("QUIBBLE_FAKE_MIC") {
+                        Some(p) => fake_mic(p.into(), stop.clone(), tx).map(|_| Mic { _stream: None, rx, rate: RATE }),
+                        None => open_mic(opt.mic.as_deref(), tx).map(|(s, rate)| Mic { _stream: Some(s), rx, rate }),
+                    }
                 };
-                let (_stream, rate) = match opened {
+                let mic = match open() {
                     Ok(v) => v,
                     Err(e) => {
                         let _ = ready_tx.send(Err(e));
@@ -170,12 +193,15 @@ impl Recorder {
                     }
                 };
                 let split = engine.and_then(|e| e.vad().ok()).map(Splitter::new);
+                if split.is_none() {
+                    missed.store(true, Relaxed);
+                }
                 let _ = ready_tx.send(Ok(()));
-                listen(rx, wav, split, rate, Shared { stop, muted, ms, speaking }, job_tx, &*on);
+                listen(mic, &open, wav, split, Shared { stop: stop.clone(), muted, ms, speaking }, job_tx, &*on);
             }));
         }
         {
-            let (on, frames, auto, spans) = (on.clone(), frames.clone(), opt.auto_shots, spans.clone());
+            let (on, frames, auto, spans, missed) = (on.clone(), frames.clone(), opt.auto_shots, spans.clone(), missed.clone());
             threads.push(std::thread::spawn(move || {
                 // Saving a picture takes a moment, and the next words shouldn't wait for it.
                 let (tx, rx) = channel::<Event>();
@@ -184,10 +210,15 @@ impl Recorder {
                     std::thread::spawn(move || rx.iter().for_each(|e| on(e)))
                 };
                 if let Some(e) = engine {
-                    understand(&e, job_rx, offset, auto, &frames, &spans, &|e| match e {
+                    let on = |e: Event| match e {
                         Event::Asked(_) | Event::Pointed(_) => drop(tx.send(e)),
                         e => on(e),
-                    });
+                    };
+                    // If one sentence trips it up, the next ones are still heard.
+                    let listen = || understand(&e, &job_rx, offset, auto, &frames, &spans, &on);
+                    while std::panic::catch_unwind(std::panic::AssertUnwindSafe(listen)).is_err() {
+                        missed.store(true, Relaxed);
+                    }
                 }
                 drop(tx);
                 let _ = saver.join();
@@ -198,7 +229,7 @@ impl Recorder {
             let (stop, muted, ms) = (stop.clone(), muted.clone(), ms.clone());
             threads.push(std::thread::spawn(move || watch(stop, muted, ms, speaking, offset, &frames)));
         }
-        Ok(Self { stop, muted, ms, offset, spans, threads })
+        Ok(Self { stop, muted, ms, offset, spans, missed, threads })
     }
 
     /// Now, on the note's timeline.
@@ -207,13 +238,14 @@ impl Recorder {
     }
 
     /// Stops the microphone and waits until everything that was said is transcribed.
-    /// Returns the length and the stretches with speech in them.
-    pub fn finish(self) -> (u64, Vec<(u64, u64)>) {
+    pub fn finish(self) -> Done {
         self.stop.store(true, Relaxed);
         for t in self.threads {
-            let _ = t.join();
+            if t.join().is_err() {
+                self.missed.store(true, Relaxed);
+            }
         }
-        (self.ms.load(Relaxed), std::mem::take(&mut *self.spans.lock().unwrap()))
+        Done { len: self.ms.load(Relaxed), spans: std::mem::take(&mut *self.spans.hold()), heard: !self.missed.load(Relaxed) }
     }
 }
 
@@ -261,6 +293,9 @@ impl Ear {
     }
 }
 
+/// How long to wait before looking for a lost microphone again.
+const RETRY: Duration = Duration::from_millis(1000);
+
 struct Shared {
     stop: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
@@ -268,21 +303,42 @@ struct Shared {
     speaking: Arc<AtomicBool>,
 }
 
-fn listen(rx: Receiver<Result<Vec<f32>, String>>, mut wav: hound::WavWriter<std::io::BufWriter<std::fs::File>>, mut split: Option<Splitter>, rate: usize, sh: Shared, jobs: Sender<Spoken>, on: &dyn Fn(Event)) {
-    let mut res = Resampler::new(rate);
+fn listen(mut mic: Mic, open: &dyn Fn() -> Result<Mic, String>, mut wav: hound::WavWriter<std::io::BufWriter<std::fs::File>>, mut split: Option<Splitter>, sh: Shared, jobs: Sender<Spoken>, on: &dyn Fn(Event)) {
+    let mut res = Resampler::new(mic.rate);
+    // Since when the microphone is gone, and whether the file can no longer be written.
+    let (mut lost, mut full) = (None::<Instant>, false);
     let (mut written, mut last_voice, mut flushed, mut told) = (0usize, 0usize, 0usize, Instant::now());
     let (mut loudest, mut warned, mut was_muted) = (0f32, false, false);
     let mut ear = Ear::default();
     while !sh.stop.load(Relaxed) {
-        let chunk = match rx.recv_timeout(Duration::from_millis(100)) {
+        let chunk = match mic.rx.recv_timeout(Duration::from_millis(100)) {
             Ok(Ok(c)) => c,
             Ok(Err(e)) => {
-                on(Event::Trouble(e));
+                if lost.replace(Instant::now()).is_none() {
+                    sh.speaking.store(false, Relaxed);
+                    on(Event::Trouble(format!("{e}. Plug it back in, and Quibble goes on by itself.")));
+                }
                 continue;
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => break,
+            Err(e) => {
+                // Unplugged, out of battery, or another device took over: look for it again until it is back.
+                match lost {
+                    Some(t) if t.elapsed() > RETRY => {
+                        lost = Some(Instant::now());
+                        if let Ok(m) = open() {
+                            res = Resampler::new(m.rate);
+                            mic = m;
+                        }
+                    }
+                    None if e == RecvTimeoutError::Disconnected => break,
+                    _ => std::thread::sleep(Duration::from_millis(20)),
+                }
+                continue;
+            }
         };
+        if lost.take().is_some() {
+            on(Event::Trouble(String::new()));
+        }
         let muted = sh.muted.load(Relaxed);
         if muted {
             if !was_muted {
@@ -302,8 +358,9 @@ fn listen(rx: Receiver<Result<Vec<f32>, String>>, mut wav: hound::WavWriter<std:
         }
         was_muted = false;
         let pcm = res.push(&chunk);
+        let mut kept = Ok(());
         for s in &pcm {
-            let _ = wav.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16);
+            kept = kept.and(wav.write_sample((s.clamp(-1.0, 1.0) * 32767.0) as i16));
         }
         written += pcm.len();
         ear.push(&pcm);
@@ -324,11 +381,19 @@ fn listen(rx: Receiver<Result<Vec<f32>, String>>, mut wav: hound::WavWriter<std:
         // A file that is always valid on disk: a crash costs two seconds at most.
         if written - flushed > RATE * 2 {
             flushed = written;
-            let _ = wav.flush();
+            kept = kept.and(wav.flush());
+        }
+        if let (Err(e), false) = (kept, full) {
+            full = true;
+            on(Event::Trouble(format!("Your voice can't be recorded any more ({e}). The words are still written down. Is the disk full?")));
         }
         if !warned && written > RATE * 4 && loudest < 0.0003 {
             warned = true;
             on(Event::Trouble("No sound is coming from the microphone. Is it muted, or is another one selected in Settings?".into()));
+        }
+        if warned && !full && loudest >= 0.0003 {
+            warned = false;
+            on(Event::Trouble(String::new()));
         }
         if told.elapsed() > Duration::from_millis(30) {
             told = Instant::now();
@@ -341,7 +406,7 @@ fn listen(rx: Receiver<Result<Vec<f32>, String>>, mut wav: hound::WavWriter<std:
     let _ = wav.finalize();
 }
 
-fn understand(engine: &Engine, jobs: Receiver<Spoken>, offset: u64, auto: bool, frames: &Mutex<VecDeque<Frame>>, spans: &Mutex<Vec<(u64, u64)>>, on: &dyn Fn(Event)) {
+fn understand(engine: &Engine, jobs: &Receiver<Spoken>, offset: u64, auto: bool, frames: &Mutex<VecDeque<Frame>>, spans: &Mutex<Vec<(u64, u64)>>, on: &dyn Fn(Event)) {
     let mut last: Option<(u64, Arc<Vec<u8>>, (i32, i32))> = None;
     let ms = |n: usize| (n * 1000 / RATE) as u64;
     let mut queue: VecDeque<Spoken> = VecDeque::new();
@@ -414,7 +479,7 @@ fn understand(engine: &Engine, jobs: Receiver<Spoken>, offset: u64, auto: bool, 
             Heard::Final => {}
         }
         steady = Default::default();
-        spans.lock().unwrap().push((ms(start), ms(start + samples.len())));
+        spans.hold().push((ms(start), ms(start + samples.len())));
         let said = heard.text.clone();
         on(Event::Final { at, end: at + ms(samples.len()), text: heard.text });
         // Only when nothing comes after it.
@@ -456,7 +521,7 @@ enum Heard {
 /// The screen at a remembered moment, or as it is right now.
 fn look(frames: &Mutex<VecDeque<Frame>>, at: Option<u64>) -> Option<(Seen, Arc<Vec<u8>>, (i32, i32))> {
     if let Some(at) = at {
-        let f = frames.lock().unwrap();
+        let f = frames.hold();
         if let Some(f) = f.iter().min_by_key(|f| f.at.abs_diff(at)).filter(|f| f.at.abs_diff(at) < 1500) {
             return Some((f.seen.clone(), f.print.clone(), f.pointer));
         }
@@ -540,7 +605,7 @@ fn watch(stop: Arc<AtomicBool>, muted: Arc<AtomicBool>, ms: Arc<AtomicU64>, spea
         let (img, print, _) = same.unwrap_or_else(|| (Arc::new(img), Arc::new(print), rect));
         prev = Some((img.clone(), print.clone(), rect));
         let old = {
-            let mut f = frames.lock().unwrap();
+            let mut f = frames.hold();
             f.push_back(Frame { at, seen: Seen::Raw(img), print, pointer: (p.0 - rect.x, p.1 - rect.y) });
             // Of the older moments, three a second are enough.
             let mut kept = 0;
@@ -564,7 +629,7 @@ fn watch(stop: Arc<AtomicBool>, muted: Arc<AtomicBool>, ms: Arc<AtomicU64>, spea
                 Some((i, j)) if Arc::ptr_eq(i, &old) => j.clone(),
                 _ => Arc::new(jpeg(&old)),
             };
-            for x in frames.lock().unwrap().iter_mut() {
+            for x in frames.hold().iter_mut() {
                 if at.saturating_sub(x.at) >= fresh && matches!(&x.seen, Seen::Raw(i) if Arc::ptr_eq(i, &old)) {
                     x.seen = Seen::Jpeg(small.clone());
                 }
@@ -589,6 +654,38 @@ mod tests {
         assert!(loudest(tone(5000.0, 0.3)) >= 14);
         assert_eq!(loudest(tone(800.0, 0.3)), loudest(tone(800.0, 0.02)));
         assert_eq!(tone(800.0, 0.0), [0.0; BANDS]);
+    }
+
+    #[test]
+    fn a_lost_microphone_comes_back() {
+        let f = std::env::temp_dir().join(format!("quibble-lost-{}.wav", std::process::id()));
+        let spec = hound::WavSpec { channels: 1, sample_rate: RATE as u32, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+        let mic = |sounds: Vec<Result<Vec<f32>, String>>, rate| {
+            let (tx, rx) = channel();
+            sounds.into_iter().for_each(|s| tx.send(s).unwrap());
+            // The first one goes quiet without hanging up, like a pulled cable.
+            Box::leak(Box::new(tx));
+            Mic { _stream: None, rx, rate }
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let tries = AtomicU64::new(0);
+        let open = || match tries.fetch_add(1, Relaxed) {
+            0 => Err("still gone".to_string()),
+            _ => Ok(mic(vec![Ok(vec![0.2; 48_000])], 48_000)),
+        };
+        let said = Mutex::new(vec![]);
+        let sh = Shared { stop: stop.clone(), muted: Default::default(), ms: Default::default(), speaking: Default::default() };
+        let ms = sh.ms.clone();
+        listen(mic(vec![Ok(vec![0.1; RATE]), Err("The microphone stopped".into())], RATE), &open, hound::WavWriter::create(&f, spec).unwrap(), None, sh, channel().0, &|e| match e {
+            Event::Trouble(t) => said.lock().unwrap().push(t),
+            Event::Level { ms, .. } if ms > 1500 => stop.store(true, Relaxed),
+            _ => {}
+        });
+        let said = said.into_inner().unwrap();
+        assert!(said.len() == 2 && said[0].starts_with("The microphone stopped") && said[1].is_empty(), "{said:?}");
+        assert!((1900..=2000).contains(&ms.load(Relaxed)));
+        assert_eq!(hound::WavReader::open(&f).unwrap().duration() as u64 / 16, ms.load(Relaxed));
+        std::fs::remove_file(f).unwrap();
     }
 
     #[test]

@@ -25,7 +25,7 @@ export type Live = { note: string; muted: boolean; ms: number; listening: boolea
 const mock = import.meta.env.DEV && !isTauri() ? import("./mock") : null;
 
 export async function invoke<T = void>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  return mock ? ((await mock).invoke(cmd, args) as T) : tauriInvoke<T>(cmd, args);
+  return mock ? (((await (await mock).invoke(cmd, args)) ?? null) as T) : tauriInvoke<T>(cmd, args);
 }
 export async function listen<T>(name: string, f: (v: T) => void): Promise<() => void> {
   return mock ? (await mock).listen(name, f as (v: unknown) => void) : tauriListen<T>(name, (e) => f(e.payload));

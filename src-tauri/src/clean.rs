@@ -124,6 +124,9 @@ pub fn apply_vocabulary(text: &str, vocab: &[String]) -> String {
     let mut words: Vec<String> = text.split_whitespace().map(String::from).collect();
     for term in vocab.iter().filter(|t| !t.trim().is_empty()) {
         let key: String = term.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+        if key.is_empty() {
+            continue;
+        }
         let span = term.split_whitespace().count();
         let mut i = 0;
         while i < words.len() {
